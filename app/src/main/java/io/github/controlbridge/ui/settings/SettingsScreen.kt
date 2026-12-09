@@ -218,6 +218,15 @@ fun CoreSettingsScreen(
                 )
             }
 
+            item(key = "enable_ui_haptics") {
+                SwitchSetting(
+                    title = "Enable Control Haptics",
+                    summary = "Mild vibration when tapping buttons, using the analog stick, or performing swipe actions",
+                    value = { GlobalConfig.ENABLE_UI_HAPTICS.boolean },
+                    onValueChange = { GlobalConfig.ENABLE_UI_HAPTICS.boolean = it }
+                )
+            }
+
             item(key = "swipe_hold_delay") {
                 IntSetting(
                     title = "Swipe vs Hold Delay",

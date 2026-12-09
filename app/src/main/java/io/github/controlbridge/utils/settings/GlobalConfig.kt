@@ -30,6 +30,7 @@ data class ConfigModel(
     // (Core)
     val inputUpdateRate: Int = 500,
     val enableRumble: Boolean = true,
+    val enableUiHaptics: Boolean = true,
     val swipeHoldDelay: Int = 100,
     val swipeDistanceThreshold: Int = 25,
     // (Display)
@@ -54,6 +55,7 @@ object GlobalConfig {
 
     val themeMode = configFlow.map { it.themeMode }.distinctUntilChanged()
     val enableRumbleFlow = configFlow.map { it.enableRumble }.distinctUntilChanged()
+    val enableUiHapticsFlow = configFlow.map { it.enableUiHaptics }.distinctUntilChanged()
     val showLatencyFlow = configFlow.map { it.showLatency }.distinctUntilChanged()
     val swipeHoldDelayFlow = configFlow.map { it.swipeHoldDelay }.distinctUntilChanged()
     val swipeDistanceThresholdFlow = configFlow.map { it.swipeDistanceThreshold }.distinctUntilChanged()
@@ -112,6 +114,15 @@ object GlobalConfig {
             get() = config.enableRumble
             set(value) {
                 config = config.copy(enableRumble = value)
+                save()
+            }
+    }
+
+    object ENABLE_UI_HAPTICS {
+        var boolean: Boolean
+            get() = config.enableUiHaptics
+            set(value) {
+                config = config.copy(enableUiHaptics = value)
                 save()
             }
     }

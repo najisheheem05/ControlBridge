@@ -103,6 +103,7 @@ import io.github.controlbridge.profile.ProfileStorage
 import io.github.controlbridge.profile.ProfileStorage.activeMode
 import io.github.controlbridge.profile.ProfileStorage.updateElement
 import io.github.controlbridge.transport.TransportManager
+import io.github.controlbridge.utils.UiHaptics
 import io.github.controlbridge.utils.settings.GlobalConfig
 import io.github.controlbridge.viewmodel.GPEmulationViewModel
 import kotlinx.coroutines.Dispatchers
@@ -214,6 +215,8 @@ fun GPEmulationScreen(
                                         ?.key
 
                                     if (hit != null && hit.enabled) {
+                                        UiHaptics.tick()
+
                                         val hasSwipeMappings = activeMode.mappings.any {
                                             it.controlId == hit.id && (
                                                 it.gesture == GestureType.SWIPE_UP ||
@@ -273,6 +276,7 @@ fun GPEmulationScreen(
                                             it.controlId == track.controlId && it.gesture == detectedSwipe
                                         }
                                         if (swipeMapping != null) {
+                                            UiHaptics.tick()
                                             track.activeAction?.release()
                                             track.activeAction = mappingEngine.startAction(
                                                 swipeMapping.action,
@@ -775,6 +779,7 @@ fun AnalogStick(
             .pointerInput(Unit) {
                 if (isEditMode) return@pointerInput
                 awaitPointerEventScope {
+                    var edgeHapticsArmed = true
                     while (true) {
                         val event = awaitPointerEvent()
 
@@ -782,6 +787,8 @@ fun AnalogStick(
                             if (change.pressed && activePointer == null) {
                                 activePointer = change.id
                                 controlPointers.add(change.id)
+                                edgeHapticsArmed = true
+                                UiHaptics.tick()
                             }
 
                             if (change.id == activePointer && change.pressed) {
@@ -792,6 +799,13 @@ fun AnalogStick(
                                 val clamped =
                                     if (dist > radius) delta * (radius / dist)
                                     else delta
+
+                                if (dist > radius && edgeHapticsArmed) {
+                                    edgeHapticsArmed = false
+                                    UiHaptics.tick(force = true)
+                                } else if (dist <= radius) {
+                                    edgeHapticsArmed = true
+                                }
 
                                 knobOffset = clamped
 
@@ -805,6 +819,7 @@ fun AnalogStick(
                                 activePointer = null
                                 controlPointers.remove(change.id)
                                 knobOffset = Offset.Zero
+                                edgeHapticsArmed = true
 
                                 transport?.setLeftAxis(0f, 0f)
                             }
