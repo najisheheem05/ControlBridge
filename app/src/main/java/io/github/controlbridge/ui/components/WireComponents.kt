@@ -75,11 +75,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import io.github.controlbridge.R
 import io.github.controlbridge.WireTheme
@@ -1064,10 +1069,47 @@ fun WireDropdownMenu(
 ) {
     if (!expanded) return
     val colors = WireTheme.colors
+    val density = LocalDensity.current
+    val marginPx = with(density) { 8.dp.roundToPx() }
+    val gapPx = with(density) { 4.dp.roundToPx() }
+
+    val positionProvider = remember(marginPx, gapPx) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize,
+            ): IntOffset {
+                // Prefer right-aligned to the anchor when it fits; otherwise left-align to it.
+                val rightAlignedX = anchorBounds.right - popupContentSize.width
+                val leftAlignedX = anchorBounds.left
+                val desiredX = if (rightAlignedX >= marginPx) rightAlignedX else leftAlignedX
+                val maxX = (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(marginPx)
+                val clampedX = desiredX.coerceIn(marginPx, maxX)
+
+                // Open below anchor when there's room; otherwise flip above it.
+                val belowY = anchorBounds.bottom + gapPx
+                val aboveY = anchorBounds.top - popupContentSize.height - gapPx
+                val desiredY = if (belowY + popupContentSize.height <= windowSize.height - marginPx) {
+                    belowY
+                } else if (aboveY >= marginPx) {
+                    aboveY
+                } else {
+                    belowY
+                }
+                val maxY = (windowSize.height - popupContentSize.height - marginPx).coerceAtLeast(marginPx)
+                val clampedY = desiredY.coerceIn(marginPx, maxY)
+
+                return IntOffset(clampedX, clampedY)
+            }
+        }
+    }
+
     Popup(
-        alignment = Alignment.TopEnd,
+        popupPositionProvider = positionProvider,
         onDismissRequest = onDismissRequest,
-        properties = PopupProperties(focusable = true),
+        properties = PopupProperties(focusable = true, clippingEnabled = true),
     ) {
         Column(
             modifier = modifier

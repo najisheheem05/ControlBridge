@@ -44,7 +44,10 @@ import androidx.compose.ui.unit.dp
 import io.github.controlbridge.NeonAccent
 import io.github.controlbridge.R
 import io.github.controlbridge.WireTheme
+import io.github.controlbridge.models.ButtonStyle
 import io.github.controlbridge.ui.common.ComposePreview
+import io.github.controlbridge.ui.components.PlayStationSymbol
+import io.github.controlbridge.ui.components.PsFaceSymbol
 import io.github.controlbridge.ui.components.WireChip
 import io.github.controlbridge.ui.components.WireDialog
 import io.github.controlbridge.ui.components.WireDivider
@@ -362,6 +365,9 @@ fun DisplaySettingsScreen(
     navigateBack: (() -> Unit)? = null
 ) {
     val colors = WireTheme.colors
+    val buttonStyleId by GlobalConfig.buttonStyleFlow.collectAsState(initial = GlobalConfig.BUTTON_STYLE.string)
+    val buttonStyle = remember(buttonStyleId) { ButtonStyle.fromId(buttonStyleId) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -369,7 +375,7 @@ fun DisplaySettingsScreen(
     ) {
         WireTopBar(
             title = stringResource(R.string.display_settings),
-            subtitle = "HUD Overlays",
+            subtitle = "HUD & Button Format",
             onBack = navigateBack,
         )
 
@@ -378,10 +384,32 @@ fun DisplaySettingsScreen(
                 .weight(1f)
                 .fillMaxWidth(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                WireSectionHeader(text = "Telemetry", accent = true)
+                WireSectionHeader(text = "Controller Format", accent = true)
+                WireSegmentedControl(
+                    options = listOf("Xbox", "PlayStation"),
+                    selectedIndex = if (buttonStyle == ButtonStyle.PLAYSTATION) 1 else 0,
+                    onSelect = { idx ->
+                        GlobalConfig.BUTTON_STYLE.string =
+                            if (idx == 1) ButtonStyle.PLAYSTATION.id else ButtonStyle.XBOX.id
+                    },
+                )
+                Spacer(Modifier.height(4.dp))
+                WireText(
+                    text = if (buttonStyle == ButtonStyle.PLAYSTATION) {
+                        "PlayStation icons (✕, ○, □, △, L1, R1, L2, R2, OPT, SHR)."
+                    } else {
+                        "Default Xbox layout (A, B, X, Y, LB, RB, LT, RT)."
+                    },
+                    style = WireTheme.type.bodySmall,
+                    color = colors.textSecondary,
+                )
+            }
+
+            item {
+                WireSectionHeader(text = "Telemetry")
             }
             item(key = "show_latency") {
                 SwitchSetting(
@@ -412,6 +440,8 @@ fun ThemeSettingsScreen(
     val themeMode by GlobalConfig.themeMode.collectAsState(initial = GlobalConfig.THEME_MODE.int)
     val neonAccentId by GlobalConfig.neonAccentFlow.collectAsState(initial = GlobalConfig.NEON_ACCENT.string)
     val fullNeonMode by GlobalConfig.fullNeonModeFlow.collectAsState(initial = GlobalConfig.FULL_NEON_MODE.boolean)
+    val buttonStyleId by GlobalConfig.buttonStyleFlow.collectAsState(initial = GlobalConfig.BUTTON_STYLE.string)
+    val buttonStyle = remember(buttonStyleId) { ButtonStyle.fromId(buttonStyleId) }
 
     val selectedSegment = when (themeMode) {
         2 -> 0 // Dark
@@ -441,7 +471,20 @@ fun ThemeSettingsScreen(
             // Live interactive preview box
             item {
                 WireSectionHeader(text = "Live Preview", accent = true)
-                ThemePreviewPanel()
+                ThemePreviewPanel(buttonStyle = buttonStyle)
+            }
+
+            // Button label format switcher (Xbox default / PlayStation)
+            item {
+                WireSectionHeader(text = "Button Format")
+                WireSegmentedControl(
+                    options = listOf("Xbox", "PlayStation"),
+                    selectedIndex = if (buttonStyle == ButtonStyle.PLAYSTATION) 1 else 0,
+                    onSelect = { idx ->
+                        GlobalConfig.BUTTON_STYLE.string =
+                            if (idx == 1) ButtonStyle.PLAYSTATION.id else ButtonStyle.XBOX.id
+                    },
+                )
             }
 
             // Theme mode switcher (Dark / System / Light)
@@ -537,8 +580,9 @@ fun ThemeSettingsScreen(
 }
 
 @Composable
-private fun ThemePreviewPanel() {
+private fun ThemePreviewPanel(buttonStyle: ButtonStyle = ButtonStyle.XBOX) {
     val colors = WireTheme.colors
+    val isPs = buttonStyle == ButtonStyle.PLAYSTATION
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -561,7 +605,7 @@ private fun ThemePreviewPanel() {
                 )
                 Spacer(Modifier.width(8.dp))
                 WireText(
-                    text = "PAD_01 // LIVE",
+                    text = "PAD_01 // ${if (isPs) "PS" else "XBOX"}",
                     style = WireTheme.type.label,
                     color = colors.textPrimary,
                 )
@@ -594,7 +638,13 @@ private fun ThemePreviewPanel() {
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("A" to true, "B" to false, "X" to false).forEach { (key, active) ->
+                    val buttons = listOf(
+                        Triple("A", PsFaceSymbol.CROSS, true),
+                        Triple("B", PsFaceSymbol.CIRCLE, false),
+                        Triple("X", PsFaceSymbol.SQUARE, false),
+                    )
+                    buttons.forEach { (xboxLabel, psSymbol, active) ->
+                        val fg = if (active) colors.accent else colors.textPrimary
                         Box(
                             modifier = Modifier
                                 .size(28.dp)
@@ -606,11 +656,20 @@ private fun ThemePreviewPanel() {
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            WireText(
-                                text = key,
-                                style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (active) colors.accent else colors.textPrimary,
-                            )
+                            if (isPs) {
+                                PlayStationSymbol(
+                                    symbol = psSymbol,
+                                    tint = fg,
+                                    size = 13.dp,
+                                    strokeWidth = 1.5.dp,
+                                )
+                            } else {
+                                WireText(
+                                    text = xboxLabel,
+                                    style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = fg,
+                                )
+                            }
                         }
                     }
                 }

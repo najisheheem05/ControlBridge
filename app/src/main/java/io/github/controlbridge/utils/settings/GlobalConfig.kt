@@ -35,9 +35,10 @@ data class ConfigModel(
     val swipeDistanceThreshold: Int = 25,
     // (Display)
     val showLatency: Boolean = true,
+    val buttonStyle: String = "xbox", // "xbox" or "playstation"
     // Theme Settings
     val themeMode: Int = 2, // 0 = System, 1 = Light, 2 = Dark (Pure Black)
-    val neonAccent: String = "neon_cyan",
+    val neonAccent: String = "neon_coral",
     val fullNeonMode: Boolean = false
 )
 
@@ -58,6 +59,7 @@ object GlobalConfig {
     val themeMode = configFlow.map { it.themeMode }.distinctUntilChanged()
     val neonAccentFlow = configFlow.map { it.neonAccent }.distinctUntilChanged()
     val fullNeonModeFlow = configFlow.map { it.fullNeonMode }.distinctUntilChanged()
+    val buttonStyleFlow = configFlow.map { it.buttonStyle }.distinctUntilChanged()
     val enableRumbleFlow = configFlow.map { it.enableRumble }.distinctUntilChanged()
     val enableUiHapticsFlow = configFlow.map { it.enableUiHaptics }.distinctUntilChanged()
     val showLatencyFlow = configFlow.map { it.showLatency }.distinctUntilChanged()
@@ -155,6 +157,15 @@ object GlobalConfig {
             get() = config.showLatency
             set(value) {
                 config = config.copy(showLatency = value)
+                save()
+            }
+    }
+
+    object BUTTON_STYLE {
+        var string: String
+            get() = config.buttonStyle
+            set(value) {
+                config = config.copy(buttonStyle = value)
                 save()
             }
     }

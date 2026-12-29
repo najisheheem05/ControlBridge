@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,12 +33,15 @@ import io.github.controlbridge.R
 import io.github.controlbridge.WireTheme
 import io.github.controlbridge.models.AnalogStickElement
 import io.github.controlbridge.models.ButtonElement
+import io.github.controlbridge.models.ButtonStyle
 import io.github.controlbridge.models.DpadElement
 import io.github.controlbridge.models.GestureType
 import io.github.controlbridge.models.Macro
 import io.github.controlbridge.models.MappingAction
 import io.github.controlbridge.models.Mode
+import io.github.controlbridge.models.displayLabel
 import io.github.controlbridge.profile.ProfileStorage
+import io.github.controlbridge.utils.settings.GlobalConfig
 import io.github.controlbridge.ui.components.WireDivider
 import io.github.controlbridge.ui.components.WireDropdownItem
 import io.github.controlbridge.ui.components.WireDropdownMenu
@@ -213,7 +217,10 @@ fun ControlGestureSection(
     onEditGesture: (GestureType) -> Unit
 ) {
     val colors = WireTheme.colors
-    val displayTitle = button.label?.takeIf { it.isNotBlank() }?.let { "${button.key.name} · $it" } ?: button.key.name
+    val buttonStyleId by GlobalConfig.buttonStyleFlow.collectAsState(initial = GlobalConfig.BUTTON_STYLE.string)
+    val buttonStyle = remember(buttonStyleId) { ButtonStyle.fromId(buttonStyleId) }
+    val keyLabel = button.key.displayLabel(buttonStyle)
+    val displayTitle = button.label?.takeIf { it.isNotBlank() }?.let { "$keyLabel · $it" } ?: keyLabel
 
     Column(
         modifier = Modifier
@@ -248,7 +255,7 @@ fun ControlGestureSection(
             }
             GestureRow(
                 gestureName = gesture.displayName(),
-                actionText = mapping?.action?.displayText(activeMode.macros) ?: "(unmapped)",
+                actionText = mapping?.action?.displayText(activeMode.macros, buttonStyle) ?: "(unmapped)",
                 isMapped = mapping != null,
                 onEdit = { onEditGesture(gesture) }
             )
@@ -310,9 +317,12 @@ fun GestureType.displayName(): String = when (this) {
     GestureType.SWIPE_RIGHT -> "SWIPE RIGHT"
 }
 
-fun MappingAction.displayText(macros: List<Macro> = emptyList()): String = when (this) {
-    is MappingAction.ButtonPress -> key.name
-    is MappingAction.MultiButton -> keys.joinToString(" + ") { it.name }
+fun MappingAction.displayText(
+    macros: List<Macro> = emptyList(),
+    buttonStyle: ButtonStyle = ButtonStyle.XBOX,
+): String = when (this) {
+    is MappingAction.ButtonPress -> key.displayLabel(buttonStyle)
+    is MappingAction.MultiButton -> keys.joinToString(" + ") { it.displayLabel(buttonStyle) }
     is MappingAction.TriggerMacro -> {
         val macroName = macros.firstOrNull { it.id == macroId }?.name
         if (macroName != null) "Macro: $macroName" else "Macro: $macroId"

@@ -10,6 +10,7 @@ data class Profile(
     val modes: List<Mode> = listOf(Mode(name = "Default", isDefault = true)),
     val activeModeId: String = modes.first().id,
     val layout: ControllerLayout,
+    val gyro: GyroConfig = GyroConfig(),
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

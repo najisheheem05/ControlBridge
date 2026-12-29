@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,12 +24,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.controlbridge.WireTheme
+import io.github.controlbridge.models.ButtonStyle
 import io.github.controlbridge.models.GamepadKey
 import io.github.controlbridge.models.GestureType
 import io.github.controlbridge.models.Macro
 import io.github.controlbridge.models.Mapping
 import io.github.controlbridge.models.MappingAction
 import io.github.controlbridge.models.Mode
+import io.github.controlbridge.models.displayLabel
+import io.github.controlbridge.utils.settings.GlobalConfig
 import io.github.controlbridge.ui.components.WireBottomSheet
 import io.github.controlbridge.ui.components.WireButton
 import io.github.controlbridge.ui.components.WireRadioIndicator
@@ -218,6 +222,8 @@ fun ButtonGrid(
     singleSelect: Boolean
 ) {
     val colors = WireTheme.colors
+    val buttonStyleId by GlobalConfig.buttonStyleFlow.collectAsState(initial = GlobalConfig.BUTTON_STYLE.string)
+    val buttonStyle = remember(buttonStyleId) { ButtonStyle.fromId(buttonStyleId) }
     val rows = listOf(
         listOf(GamepadKey.A, GamepadKey.B, GamepadKey.X, GamepadKey.Y),
         listOf(GamepadKey.DPAD_UP, GamepadKey.DPAD_DOWN, GamepadKey.DPAD_LEFT, GamepadKey.DPAD_RIGHT),
@@ -234,11 +240,9 @@ fun ButtonGrid(
                 row.forEach { key ->
                     val isSelected = key in selectedKeys
                     val labelText = when (key) {
-                        GamepadKey.DPAD_UP -> "D-UP"
-                        GamepadKey.DPAD_DOWN -> "D-DN"
-                        GamepadKey.DPAD_LEFT -> "D-LT"
-                        GamepadKey.DPAD_RIGHT -> "D-RT"
-                        else -> key.name
+                        GamepadKey.START -> if (buttonStyle == ButtonStyle.PLAYSTATION) "OPT" else "START"
+                        GamepadKey.SELECT -> if (buttonStyle == ButtonStyle.PLAYSTATION) "SHR" else "SELECT"
+                        else -> key.displayLabel(buttonStyle)
                     }
                     Box(
                         modifier = Modifier

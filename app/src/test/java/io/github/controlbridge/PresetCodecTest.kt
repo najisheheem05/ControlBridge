@@ -100,6 +100,30 @@ class PresetCodecTest {
     }
 
     @Test
+    fun clampsAndPreservesRectangularButtonScale() {
+        val original = ProfileStorage.createDefaultProfile("Rect share")
+        val layout = original.layout.copy(
+            elements = original.layout.elements.map { element ->
+                if (element is ButtonElement && element.id == "btn_a") {
+                    element.copy(
+                        shape = io.github.controlbridge.models.ButtonShape.RECTANGLE,
+                        widthScale = 9.0f,
+                        heightScale = 0.05f,
+                    )
+                } else element
+            }
+        )
+        val decoded = PresetCodec.decode(
+            PresetCodec.encode(original.copy(layout = layout))
+        ).getOrThrow()
+
+        val btn = decoded.layout.elements.first { it.id == "btn_a" } as ButtonElement
+        assertEquals(io.github.controlbridge.models.ButtonShape.RECTANGLE, btn.shape)
+        assertEquals(io.github.controlbridge.models.MAX_BUTTON_AXIS_SCALE, btn.widthScale, 0.001f)
+        assertEquals(io.github.controlbridge.models.MIN_BUTTON_AXIS_SCALE, btn.heightScale, 0.001f)
+    }
+
+    @Test
     fun linkRoundTripPreservesMacros() {
         val original = profileWithMacro()
 

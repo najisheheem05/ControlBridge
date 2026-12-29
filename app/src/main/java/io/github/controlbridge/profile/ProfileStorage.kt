@@ -9,6 +9,9 @@ import io.github.controlbridge.models.DpadElement
 import io.github.controlbridge.models.GamepadKey
 import io.github.controlbridge.models.GameTemplate
 import io.github.controlbridge.models.GestureType
+import io.github.controlbridge.models.GyroAxisMode
+import io.github.controlbridge.models.GyroConfig
+import io.github.controlbridge.models.GyroTarget
 import io.github.controlbridge.models.Mapping
 import io.github.controlbridge.models.MappingAction
 import io.github.controlbridge.models.Mode
@@ -203,13 +206,51 @@ object ProfileStorage {
             modes = listOf(
                 Mode(name = "Default", isDefault = true, mappings = defaultMappings)
             ),
-            layout = layout
+            layout = layout,
+            gyro = GyroConfig(enabled = false)
+        )
+    }
+
+    fun createGyroProfile(name: String = "Gyro"): Profile {
+        val baseLayout = createDefaultLayout(name)
+        val gyroLayout = baseLayout.copy(
+            elements = baseLayout.elements.map { element ->
+                if (element is AnalogStickElement) {
+                    element.copy(enabled = false)
+                } else {
+                    element
+                }
+            }
+        )
+        val defaultMappings = allButtons(gyroLayout)
+            .map { btn ->
+                map(btn.id, GestureType.TAP, MappingAction.ButtonPress(btn.key))
+            }
+        return Profile(
+            name = name,
+            modes = listOf(
+                Mode(name = "Default", isDefault = true, mappings = defaultMappings)
+            ),
+            layout = gyroLayout,
+            gyro = GyroConfig(
+                enabled = true,
+                target = GyroTarget.LEFT_STICK,
+                axisMode = GyroAxisMode.TILT_STEERING,
+            )
+        )
+    }
+
+    fun createInitialProfiles(): List<Profile> {
+        return listOf(
+            createDefaultProfile("Default"),
+            createGyroProfile("Gyro")
         )
     }
 
     fun createFromTemplate(template: GameTemplate, name: String): Profile {
         return when (template) {
             GameTemplate.DEFAULT -> createDefaultProfile(name)
+            GameTemplate.GYRO -> createGyroProfile(name)
         }
     }
 

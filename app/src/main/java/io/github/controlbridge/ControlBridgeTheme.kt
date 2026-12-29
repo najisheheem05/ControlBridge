@@ -97,7 +97,7 @@ enum class NeonAccent(
     );
 
     companion object {
-        fun fromId(id: String): NeonAccent = entries.firstOrNull { it.id == id } ?: CYAN
+        fun fromId(id: String): NeonAccent = entries.firstOrNull { it.id == id } ?: CORAL
     }
 }
 
@@ -182,7 +182,7 @@ fun buildWireColors(
 }
 
 val LocalWireColors = staticCompositionLocalOf {
-    buildWireColors(darkTheme = true, accentPreset = NeonAccent.CYAN, fullNeon = false)
+    buildWireColors(darkTheme = true, accentPreset = NeonAccent.CORAL, fullNeon = false)
 }
 
 val LocalWireTypography = staticCompositionLocalOf {
