@@ -728,16 +728,75 @@ private fun ProfileCard(
                     style = WireTheme.type.label,
                     color = colors.accent,
                 )
-                WireIconButton(
-                    onClick = { menuExpanded = true },
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    WireIcon(
-                        painter = painterResource(R.drawable.ic_more_vert),
-                        contentDescription = "Options",
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(16.dp),
-                    )
+                Box {
+                    WireIconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        WireIcon(
+                            painter = painterResource(R.drawable.ic_more_vert),
+                            contentDescription = "Options",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+
+                    WireDropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        WireDropdownItem(
+                            text = "Edit Layout",
+                            leadingIcon = R.drawable.ic_edit,
+                            onClick = {
+                                menuExpanded = false
+                                onEdit(profile)
+                            }
+                        )
+                        WireDropdownItem(
+                            text = "Remap Controls",
+                            leadingIcon = R.drawable.ic_tune,
+                            onClick = {
+                                menuExpanded = false
+                                onRemap(profile)
+                            }
+                        )
+                        WireDivider(color = colors.lineSubtle, modifier = Modifier.padding(vertical = 4.dp))
+                        WireDropdownItem(
+                            text = "Share File",
+                            leadingIcon = R.drawable.ic_share,
+                            onClick = {
+                                menuExpanded = false
+                                onShare(profile)
+                            }
+                        )
+                        WireDropdownItem(
+                            text = "Share Link",
+                            leadingIcon = R.drawable.ic_link,
+                            onClick = {
+                                menuExpanded = false
+                                onShareLink(profile)
+                            }
+                        )
+                        WireDropdownItem(
+                            text = "Copy Link",
+                            leadingIcon = R.drawable.ic_content_copy,
+                            onClick = {
+                                menuExpanded = false
+                                onCopyLink(profile)
+                            }
+                        )
+                        WireDivider(color = colors.lineSubtle, modifier = Modifier.padding(vertical = 4.dp))
+                        WireDropdownItem(
+                            text = "Delete",
+                            leadingIcon = R.drawable.ic_delete,
+                            destructive = true,
+                            onClick = {
+                                menuExpanded = false
+                                onDelete(profile)
+                            }
+                        )
+                    }
                 }
             }
 
@@ -776,65 +835,6 @@ private fun ProfileCard(
                         color = colors.accent,
                     )
                 }
-            }
-        }
-
-        Box(modifier = Modifier.align(Alignment.TopEnd).padding(top = 36.dp, end = 6.dp)) {
-            WireDropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-            ) {
-                WireDropdownItem(
-                    text = "Edit Layout",
-                    leadingIcon = R.drawable.ic_edit,
-                    onClick = {
-                        menuExpanded = false
-                        onEdit(profile)
-                    }
-                )
-                WireDropdownItem(
-                    text = "Remap Controls",
-                    leadingIcon = R.drawable.ic_tune,
-                    onClick = {
-                        menuExpanded = false
-                        onRemap(profile)
-                    }
-                )
-                WireDivider(color = colors.lineSubtle, modifier = Modifier.padding(vertical = 4.dp))
-                WireDropdownItem(
-                    text = "Share File",
-                    leadingIcon = R.drawable.ic_share,
-                    onClick = {
-                        menuExpanded = false
-                        onShare(profile)
-                    }
-                )
-                WireDropdownItem(
-                    text = "Share Link",
-                    leadingIcon = R.drawable.ic_link,
-                    onClick = {
-                        menuExpanded = false
-                        onShareLink(profile)
-                    }
-                )
-                WireDropdownItem(
-                    text = "Copy Link",
-                    leadingIcon = R.drawable.ic_content_copy,
-                    onClick = {
-                        menuExpanded = false
-                        onCopyLink(profile)
-                    }
-                )
-                WireDivider(color = colors.lineSubtle, modifier = Modifier.padding(vertical = 4.dp))
-                WireDropdownItem(
-                    text = "Delete",
-                    leadingIcon = R.drawable.ic_delete,
-                    destructive = true,
-                    onClick = {
-                        menuExpanded = false
-                        onDelete(profile)
-                    }
-                )
             }
         }
     }

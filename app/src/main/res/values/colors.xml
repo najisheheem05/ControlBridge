@@ -2,5 +2,5 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
-    <color name="neon_cyan">#FF00F0FF</color>
+    <color name="pulse_red">#FFFF3B5C</color>
 </resources>

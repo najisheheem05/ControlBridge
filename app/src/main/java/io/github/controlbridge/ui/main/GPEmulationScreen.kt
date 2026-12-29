@@ -572,8 +572,13 @@ fun GamepadButton(
     val sizeDp = screenWidth * button.size
     val sizePx = screenWidthPx * button.size
 
-    val xPx = screenWidthPx * localX - sizePx / 2f
-    val yPx = screenHeightPx * localY - sizePx / 2f
+    val halfNormX = if (screenWidthPx > 0f) (sizePx / 2f / screenWidthPx).coerceAtMost(0.5f) else 0f
+    val halfNormY = if (screenHeightPx > 0f) (sizePx / 2f / screenHeightPx).coerceAtMost(0.5f) else 0f
+    val renderX = localX.coerceIn(halfNormX, 1f - halfNormX)
+    val renderY = localY.coerceIn(halfNormY, 1f - halfNormY)
+
+    val xPx = screenWidthPx * renderX - sizePx / 2f
+    val yPx = screenHeightPx * renderY - sizePx / 2f
 
     buttonBounds[button] = Rect(
         xPx,
@@ -603,8 +608,8 @@ fun GamepadButton(
     Box(
         modifier = modifier
             .offset(
-                x = screenWidth * localX - sizeDp / 2,
-                y = screenHeight * localY - sizeDp / 2
+                x = screenWidth * renderX - sizeDp / 2,
+                y = screenHeight * renderY - sizeDp / 2
             )
             .size(sizeDp)
             .graphicsLayer {
@@ -636,7 +641,7 @@ fun GamepadButton(
                     }
                 )
             }
-            .pointerInput(isEditMode, button.enabled) {
+            .pointerInput(isEditMode, button.enabled, halfNormX, halfNormY) {
                 if (!isEditMode || !button.enabled) return@pointerInput
 
                 detectDragGestures(
@@ -646,8 +651,8 @@ fun GamepadButton(
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        localX = (localX + dragAmount.x / screenWidthPx).coerceIn(0f, 1f)
-                        localY = (localY + dragAmount.y / screenHeightPx).coerceIn(0f, 1f)
+                        localX = (localX + dragAmount.x / screenWidthPx).coerceIn(halfNormX, 1f - halfNormX)
+                        localY = (localY + dragAmount.y / screenHeightPx).coerceIn(halfNormY, 1f - halfNormY)
                     },
 
                     onDragEnd = {
@@ -754,16 +759,20 @@ fun AnalogStick(
         }
     }
 
-    var knobOffset by remember { mutableStateOf(Offset.Zero) }
+    var knobNormalized by remember { mutableStateOf(Offset.Zero) }
     var activePointer by remember { mutableStateOf<PointerId?>(null) }
 
     val hudColors = WireTheme.colors
+    val halfNormX = if (screenWidthPx > 0f) (sizePx / 2f / screenWidthPx).coerceAtMost(0.5f) else 0f
+    val halfNormY = if (screenHeightPx > 0f) (sizePx / 2f / screenHeightPx).coerceAtMost(0.5f) else 0f
+    val renderX = localX.coerceIn(halfNormX, 1f - halfNormX)
+    val renderY = localY.coerceIn(halfNormY, 1f - halfNormY)
 
     Box(
         modifier = Modifier
             .offset(
-                x = screenWidth * localX - sizeDp / 2,
-                y = screenHeight * localY - sizeDp / 2
+                x = screenWidth * renderX - sizeDp / 2,
+                y = screenHeight * renderY - sizeDp / 2
             )
             .size(sizeDp)
             .graphicsLayer { alpha = dpad.opacity }
@@ -793,7 +802,7 @@ fun AnalogStick(
                     onTap = { onSelect() }
                 )
             }
-            .pointerInput(isEditMode, dpad.enabled) {
+            .pointerInput(isEditMode, dpad.enabled, halfNormX, halfNormY) {
                 if (!isEditMode || !dpad.enabled) return@pointerInput
                 detectDragGestures(
                     onDragStart = {
@@ -802,8 +811,8 @@ fun AnalogStick(
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        localX = (localX + dragAmount.x / screenWidthPx).coerceIn(0f, 1f)
-                        localY = (localY + dragAmount.y / screenHeightPx).coerceIn(0f, 1f)
+                        localX = (localX + dragAmount.x / screenWidthPx).coerceIn(halfNormX, 1f - halfNormX)
+                        localY = (localY + dragAmount.y / screenHeightPx).coerceIn(halfNormY, 1f - halfNormY)
                     },
                     onDragEnd = {
                         isDragging = false
@@ -819,7 +828,7 @@ fun AnalogStick(
                     }
                 )
             }
-            .pointerInput(Unit) {
+            .pointerInput(radius) {
                 if (isEditMode) return@pointerInput
                 awaitPointerEventScope {
                     var edgeHapticsArmed = true
@@ -850,18 +859,17 @@ fun AnalogStick(
                                     edgeHapticsArmed = true
                                 }
 
-                                knobOffset = clamped
+                                val nx = if (radius > 0f) (clamped.x / radius).coerceIn(-1f, 1f) else 0f
+                                val nyDown = if (radius > 0f) (clamped.y / radius).coerceIn(-1f, 1f) else 0f
+                                knobNormalized = Offset(nx, nyDown)
 
-                                val x = (clamped.x / radius).coerceIn(-1f, 1f)
-                                val y = (-clamped.y / radius).coerceIn(-1f, 1f)
-
-                                transport?.setLeftAxis(x, y)
+                                transport?.setLeftAxis(nx, -nyDown)
                             }
 
                             if (change.id == activePointer && change.changedToUp()) {
                                 activePointer = null
                                 controlPointers.remove(change.id)
-                                knobOffset = Offset.Zero
+                                knobNormalized = Offset.Zero
                                 edgeHapticsArmed = true
 
                                 transport?.setLeftAxis(0f, 0f)
@@ -871,14 +879,36 @@ fun AnalogStick(
                 }
             }
     ) {
-        AnalogStickVisual(knobOffset, isActive = activePointer != null)
+        AnalogStickVisual(
+            knobNormalized = knobNormalized,
+            stickSize = sizeDp,
+            isActive = activePointer != null,
+        )
     }
 }
 
 @Composable
-private fun AnalogStickVisual(knobOffset: Offset, isActive: Boolean) {
+private fun AnalogStickVisual(
+    knobNormalized: Offset,
+    stickSize: Dp,
+    isActive: Boolean,
+) {
     val hudColors = WireTheme.colors
+    val density = LocalDensity.current
     val ringColor = if (isActive) hudColors.accent else hudColors.lineStrong
+    val outerStrokeDp = if (isActive) 1.8.dp else 1.2.dp
+    val thumbSizeDp = (stickSize * 0.28f).coerceIn(16.dp, 32.dp)
+    val dotSizeDp = (thumbSizeDp * 0.18f).coerceIn(3.dp, 5.dp)
+
+    val stickRadiusPx = with(density) { (stickSize / 2f).toPx() }
+    val thumbRadiusPx = with(density) { (thumbSizeDp / 2f).toPx() }
+    val outerStrokePx = with(density) { outerStrokeDp.toPx() }
+    val maxTravelPx = (stickRadiusPx - thumbRadiusPx - outerStrokePx - with(density) { 1.dp.toPx() })
+        .coerceAtLeast(0f)
+
+    // Keep the puck and its center dot strictly inside the outer border ring at full X/Y deflection
+    val puckOffsetX = knobNormalized.x * maxTravelPx
+    val puckOffsetY = knobNormalized.y * maxTravelPx
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -888,14 +918,14 @@ private fun AnalogStickVisual(knobOffset: Offset, isActive: Boolean) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val r = size.minDimension / 2f
             val center = Offset(size.width / 2f, size.height / 2f)
-            val sw = 1.dp.toPx()
+            val sw = outerStrokeDp.toPx()
 
             // Outer ring
             drawCircle(
                 color = ringColor.copy(alpha = if (isActive) 0.95f else 0.7f),
-                radius = r - sw,
+                radius = (r - sw / 2f).coerceAtLeast(0f),
                 center = center,
-                style = Stroke(width = if (isActive) 1.8.dp.toPx() else 1.2.dp.toPx()),
+                style = Stroke(width = sw),
             )
             // Inner deadzone ring
             drawCircle(
@@ -907,28 +937,28 @@ private fun AnalogStickVisual(knobOffset: Offset, isActive: Boolean) {
             // Hairline crosshair lines
             drawLine(
                 color = ringColor.copy(alpha = 0.20f),
-                start = Offset(center.x - r * 0.85f, center.y),
-                end = Offset(center.x + r * 0.85f, center.y),
+                start = Offset(center.x - r * 0.82f, center.y),
+                end = Offset(center.x + r * 0.82f, center.y),
                 strokeWidth = 0.8.dp.toPx(),
             )
             drawLine(
                 color = ringColor.copy(alpha = 0.20f),
-                start = Offset(center.x, center.y - r * 0.85f),
-                end = Offset(center.x, center.y + r * 0.85f),
+                start = Offset(center.x, center.y - r * 0.82f),
+                end = Offset(center.x, center.y + r * 0.82f),
                 strokeWidth = 0.8.dp.toPx(),
             )
         }
 
-        // Thumb puck
+        // Thumb puck (stays cleanly inside the outer reticle border)
         Box(
             modifier = Modifier
                 .offset {
                     IntOffset(
-                        knobOffset.x.roundToInt(),
-                        knobOffset.y.roundToInt()
+                        puckOffsetX.roundToInt(),
+                        puckOffsetY.roundToInt()
                     )
                 }
-                .size(32.dp)
+                .size(thumbSizeDp)
                 .background(
                     if (isActive) hudColors.accentDim else Color.Black.copy(alpha = 0.7f),
                     CircleShape,
@@ -942,7 +972,7 @@ private fun AnalogStickVisual(knobOffset: Offset, isActive: Boolean) {
         ) {
             Box(
                 modifier = Modifier
-                    .size(5.dp)
+                    .size(dotSizeDp)
                     .background(
                         if (isActive) hudColors.accent else hudColors.lineStrong,
                         CircleShape,
@@ -985,17 +1015,24 @@ fun DpadButtons(
     val sizeDp = screenWidth * dpad.size
     val sizePx = screenWidthPx * dpad.size
 
-    val aspectRatio = if (screenHeightPx > 0) screenWidthPx / screenHeightPx else 1f
-    val dx = dpad.size * 0.32f
-    val dy = dx * aspectRatio
-    val subSize = dpad.size * 0.38f
+    val halfNormX = if (screenWidthPx > 0f) (sizePx / 2f / screenWidthPx).coerceAtMost(0.5f) else 0f
+    val halfNormY = if (screenHeightPx > 0f) (sizePx / 2f / screenHeightPx).coerceAtMost(0.5f) else 0f
+    val renderX = localX.coerceIn(halfNormX, 1f - halfNormX)
+    val renderY = localY.coerceIn(halfNormY, 1f - halfNormY)
 
-    val subButtons = remember(localX, localY, dpad.size, dpad.opacity, dpad.enabled, aspectRatio) {
+    val aspectRatio = if (screenHeightPx > 0) screenWidthPx / screenHeightPx else 1f
+    val visualCenterFraction = 0.29f // maps to 0.21 / 0.79 inside the container
+    val visualSubFraction = 0.28f    // outer edge at 0.07/0.93, inner edge at 0.35/0.65 (no overlap)
+    val dx = dpad.size * visualCenterFraction
+    val dy = dx * aspectRatio
+    val hitSize = dpad.size * 0.32f
+
+    val subButtons = remember(renderX, renderY, dpad.size, dpad.opacity, dpad.enabled, aspectRatio) {
         listOf(
-            ButtonElement(id = "${dpad.id}_up", x = localX, y = localY - dy, size = subSize, opacity = dpad.opacity, enabled = dpad.enabled, key = GamepadKey.DPAD_UP),
-            ButtonElement(id = "${dpad.id}_down", x = localX, y = localY + dy, size = subSize, opacity = dpad.opacity, enabled = dpad.enabled, key = GamepadKey.DPAD_DOWN),
-            ButtonElement(id = "${dpad.id}_left", x = localX - dx, y = localY, size = subSize, opacity = dpad.opacity, enabled = dpad.enabled, key = GamepadKey.DPAD_LEFT),
-            ButtonElement(id = "${dpad.id}_right", x = localX + dx, y = localY, size = subSize, opacity = dpad.opacity, enabled = dpad.enabled, key = GamepadKey.DPAD_RIGHT)
+            ButtonElement(id = "${dpad.id}_up", x = renderX, y = renderY - dy, size = hitSize, opacity = dpad.opacity, enabled = dpad.enabled, key = GamepadKey.DPAD_UP),
+            ButtonElement(id = "${dpad.id}_down", x = renderX, y = renderY + dy, size = hitSize, opacity = dpad.opacity, enabled = dpad.enabled, key = GamepadKey.DPAD_DOWN),
+            ButtonElement(id = "${dpad.id}_left", x = renderX - dx, y = renderY, size = hitSize, opacity = dpad.opacity, enabled = dpad.enabled, key = GamepadKey.DPAD_LEFT),
+            ButtonElement(id = "${dpad.id}_right", x = renderX + dx, y = renderY, size = hitSize, opacity = dpad.opacity, enabled = dpad.enabled, key = GamepadKey.DPAD_RIGHT)
         )
     }
 
@@ -1011,15 +1048,15 @@ fun DpadButtons(
         )
     }
 
-    val subSizeDp = screenWidth * subSize
+    val subSizeDp = sizeDp * visualSubFraction
 
     val hudColors = WireTheme.colors
 
     Box(
         modifier = Modifier
             .offset(
-                x = screenWidth * localX - sizeDp / 2,
-                y = screenHeight * localY - sizeDp / 2
+                x = screenWidth * renderX - sizeDp / 2,
+                y = screenHeight * renderY - sizeDp / 2
             )
             .size(sizeDp)
             .graphicsLayer { alpha = dpad.opacity }
@@ -1047,7 +1084,7 @@ fun DpadButtons(
                 if (!isEditMode) return@pointerInput
                 detectTapGestures(onTap = { onSelect() })
             }
-            .pointerInput(isEditMode, dpad.enabled) {
+            .pointerInput(isEditMode, dpad.enabled, halfNormX, halfNormY) {
                 if (!isEditMode || !dpad.enabled) return@pointerInput
                 detectDragGestures(
                     onDragStart = {
@@ -1056,8 +1093,8 @@ fun DpadButtons(
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        localX = (localX + dragAmount.x / screenWidthPx).coerceIn(0f, 1f)
-                        localY = (localY + dragAmount.y / screenHeightPx).coerceIn(0f, 1f)
+                        localX = (localX + dragAmount.x / screenWidthPx).coerceIn(halfNormX, 1f - halfNormX)
+                        localY = (localY + dragAmount.y / screenHeightPx).coerceIn(halfNormY, 1f - halfNormY)
                     },
                     onDragEnd = {
                         isDragging = false
@@ -1069,21 +1106,26 @@ fun DpadButtons(
                 )
             }
     ) {
-        // Subtle center reticle dot
+        // Subtle center reticle cleanly inside the open gap between directional buttons
         Canvas(modifier = Modifier.fillMaxSize()) {
             val c = Offset(size.width / 2f, size.height / 2f)
-            val arm = size.minDimension * 0.14f
+            val arm = size.minDimension * 0.09f
             drawLine(
-                color = hudColors.lineStrong.copy(alpha = 0.22f),
+                color = hudColors.lineStrong.copy(alpha = 0.28f),
                 start = Offset(c.x - arm, c.y),
                 end = Offset(c.x + arm, c.y),
                 strokeWidth = 1.dp.toPx(),
             )
             drawLine(
-                color = hudColors.lineStrong.copy(alpha = 0.22f),
+                color = hudColors.lineStrong.copy(alpha = 0.28f),
                 start = Offset(c.x, c.y - arm),
                 end = Offset(c.x, c.y + arm),
                 strokeWidth = 1.dp.toPx(),
+            )
+            drawCircle(
+                color = hudColors.accent.copy(alpha = 0.55f),
+                radius = 1.5.dp.toPx(),
+                center = c,
             )
         }
 
@@ -1091,13 +1133,13 @@ fun DpadButtons(
             val isPressed = btn.id in pressedControlIds
 
             val relOffsetX = when (btn.key) {
-                GamepadKey.DPAD_LEFT -> sizeDp * 0.18f - subSizeDp / 2
-                GamepadKey.DPAD_RIGHT -> sizeDp * 0.82f - subSizeDp / 2
+                GamepadKey.DPAD_LEFT -> sizeDp * 0.21f - subSizeDp / 2
+                GamepadKey.DPAD_RIGHT -> sizeDp * 0.79f - subSizeDp / 2
                 else -> sizeDp / 2 - subSizeDp / 2
             }
             val relOffsetY = when (btn.key) {
-                GamepadKey.DPAD_UP -> sizeDp * 0.18f - subSizeDp / 2
-                GamepadKey.DPAD_DOWN -> sizeDp * 0.82f - subSizeDp / 2
+                GamepadKey.DPAD_UP -> sizeDp * 0.21f - subSizeDp / 2
+                GamepadKey.DPAD_DOWN -> sizeDp * 0.79f - subSizeDp / 2
                 else -> sizeDp / 2 - subSizeDp / 2
             }
 
@@ -1110,8 +1152,8 @@ fun DpadButtons(
                         WireShape,
                     )
                     .border(
-                        width = if (isPressed) 1.dp else 0.5.dp,
-                        color = if (isPressed) hudColors.accent else hudColors.lineStrong.copy(alpha = 0.2f),
+                        width = if (isPressed) 1.dp else 0.75.dp,
+                        color = if (isPressed) hudColors.accent else hudColors.lineStrong.copy(alpha = 0.28f),
                         shape = WireShape,
                     ),
                 contentAlignment = Alignment.Center
@@ -1120,7 +1162,7 @@ fun DpadButtons(
                     painter = painterResource(R.drawable.ic_dpad_chevron),
                     contentDescription = btn.key.name,
                     modifier = Modifier
-                        .size(subSizeDp * 0.72f)
+                        .size(subSizeDp * 0.68f)
                         .rotate(
                             when (btn.key) {
                                 GamepadKey.DPAD_DOWN -> 0f

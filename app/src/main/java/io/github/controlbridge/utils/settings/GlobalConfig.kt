@@ -37,7 +37,7 @@ data class ConfigModel(
     val showLatency: Boolean = true,
     // Theme Settings
     val themeMode: Int = 2, // 0 = System, 1 = Light, 2 = Dark (Pure Black)
-    val neonAccent: String = "neon_cyan",
+    val neonAccent: String = "neon_coral",
     val fullNeonMode: Boolean = false
 )
 
