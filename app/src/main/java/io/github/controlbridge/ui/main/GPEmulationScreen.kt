@@ -12,11 +12,12 @@ package io.github.controlbridge.ui.main
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -31,17 +32,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.visible
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -60,6 +54,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDown
@@ -82,8 +77,10 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import io.github.materialswitch.MaterialSwitch
+import io.github.controlbridge.LocalWireColors
 import io.github.controlbridge.R
+import io.github.controlbridge.WireTheme
+import io.github.controlbridge.buildWireColors
 import io.github.controlbridge.dialogs.AlertDialogQueue
 import io.github.controlbridge.dialogs.AppDialog
 import io.github.controlbridge.engine.MacroEngine
@@ -103,6 +100,16 @@ import io.github.controlbridge.profile.ProfileStorage
 import io.github.controlbridge.profile.ProfileStorage.activeMode
 import io.github.controlbridge.profile.ProfileStorage.updateElement
 import io.github.controlbridge.transport.TransportManager
+import io.github.controlbridge.ui.components.WireDivider
+import io.github.controlbridge.ui.components.WireIcon
+import io.github.controlbridge.ui.components.WireIconButton
+import io.github.controlbridge.ui.components.WireShape
+import io.github.controlbridge.ui.components.WireSlider
+import io.github.controlbridge.ui.components.WireSwitch
+import io.github.controlbridge.ui.components.WireText
+import io.github.controlbridge.ui.components.WireTextField
+import io.github.controlbridge.ui.components.cornerBrackets
+import io.github.controlbridge.ui.components.wireClickable
 import io.github.controlbridge.utils.UiHaptics
 import io.github.controlbridge.utils.settings.GlobalConfig
 import io.github.controlbridge.viewmodel.GPEmulationViewModel
@@ -182,8 +189,17 @@ fun GPEmulationScreen(
     }
 
     val showLatencyIndicator by GlobalConfig.showLatencyFlow.collectAsState(true)
+    val baseColors = WireTheme.colors
+    val hudColors = remember(baseColors.accentPreset, baseColors.fullNeon) {
+        buildWireColors(
+            darkTheme = true,
+            accentPreset = baseColors.accentPreset,
+            fullNeon = baseColors.fullNeon,
+        )
+    }
 
     FullScreen()
+    CompositionLocalProvider(LocalWireColors provides hudColors) {
     Box(modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(
             modifier = Modifier
@@ -385,16 +401,16 @@ fun GPEmulationScreen(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 8.dp, end = 16.dp)
-                        .background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
-                        .clickable { showModeSwitchPanel = true }
+                        .padding(top = 10.dp, end = 16.dp)
+                        .background(Color(0xCC000000), WireShape)
+                        .border(1.dp, hudColors.accent, WireShape)
+                        .wireClickable { showModeSwitchPanel = true }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
-                    Text(
-                        text = "▾ ${activeMode.name}",
-                        color = Color.White.copy(alpha = 0.85f),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium
+                    WireText(
+                        text = "▾ ${activeMode.name.uppercase()}",
+                        color = hudColors.accent,
+                        style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
                     )
                 }
             }
@@ -512,6 +528,7 @@ fun GPEmulationScreen(
             )
         }
     }
+    }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -565,6 +582,24 @@ fun GamepadButton(
         yPx + sizePx
     )
 
+    val hudColors = WireTheme.colors
+    val strokeColor = when {
+        !button.enabled -> Color.White.copy(alpha = 0.2f)
+        isSelected -> hudColors.accent
+        isPressed -> hudColors.accent
+        else -> hudColors.lineStrong
+    }
+    val fillColor = when {
+        !button.enabled -> Color.Transparent
+        isPressed -> hudColors.accentDim
+        else -> Color.Black.copy(alpha = 0.55f)
+    }
+    val labelColor = when {
+        !button.enabled -> Color.White.copy(alpha = 0.3f)
+        isPressed || isSelected -> hudColors.accent
+        else -> hudColors.textPrimary
+    }
+
     Box(
         modifier = modifier
             .offset(
@@ -575,27 +610,20 @@ fun GamepadButton(
             .graphicsLayer {
                 alpha = button.opacity
             }
-            .background(
-                when {
-                    !button.enabled -> Color.White.copy(alpha = 0.05f)
-                    !isPressed -> Color.White.copy(alpha = 0.3f)
-                    else -> Color.Transparent
-                },
-                CircleShape
+            .then(
+                if (isSelected) {
+                    Modifier.cornerBrackets(color = hudColors.accent, length = 7.dp, strokeWidth = 1.5.dp)
+                } else Modifier
             )
+            .background(fillColor, CircleShape)
             .border(
                 width = when {
                     isSelected -> 2.dp
+                    isPressed -> 2.dp
                     !button.enabled -> 1.dp
-                    else -> 0.dp
+                    else -> 1.5.dp
                 },
-
-                color = when {
-                    isSelected -> Color.Black
-                    !button.enabled -> Color.White.copy(alpha = 0.25f)
-                    else -> Color.Transparent
-                },
-
+                color = strokeColor,
                 shape = CircleShape
             )
             .visible(if (!isEditMode) button.enabled else true)
@@ -638,30 +666,44 @@ fun GamepadButton(
             },
         contentAlignment = Alignment.Center
     ) {
+        // Subtle inner hairline ring for hardware-instrument depth
+        Box(
+            modifier = Modifier
+                .fillMaxSize(0.84f)
+                .border(
+                    width = 0.5.dp,
+                    color = strokeColor.copy(alpha = if (isPressed) 0.6f else 0.25f),
+                    shape = CircleShape,
+                )
+        )
         Box(
             modifier = Modifier.graphicsLayer {
-                alpha = if (button.enabled) button.opacity else 0.35f
+                alpha = if (button.enabled) 1f else 0.4f
             }
         ) {
             val customLabel = button.label
             if (!customLabel.isNullOrBlank()) {
-                CustomGamepadButtonLabel(customLabel, sizeDp)
+                CustomGamepadButtonLabel(customLabel, sizeDp, labelColor)
             } else {
-                GamepadButtonLabel(button.key.name)
+                GamepadButtonLabel(button.key.name, labelColor)
             }
         }
     }
 }
 
 @Composable
-private fun CustomGamepadButtonLabel(label: String, buttonSize: Dp) {
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelLarge.copy(
-            fontWeight = FontWeight.SemiBold
+private fun CustomGamepadButtonLabel(
+    label: String,
+    buttonSize: Dp,
+    color: Color = WireTheme.colors.textPrimary,
+) {
+    BasicText(
+        text = label.uppercase(),
+        style = WireTheme.type.label.copy(
+            color = color,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
         ),
-        color = Color.White,
-        textAlign = TextAlign.Center,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         softWrap = false,
@@ -670,12 +712,12 @@ private fun CustomGamepadButtonLabel(label: String, buttonSize: Dp) {
             maxFontSize = CUSTOM_LABEL_MAX_FONT_SIZE,
             stepSize = 0.5.sp
         ),
-        modifier = Modifier.padding(horizontal = buttonSize * 0.12f)
+        modifier = Modifier.padding(horizontal = buttonSize * 0.14f)
     )
 }
 
 private val CUSTOM_LABEL_MIN_FONT_SIZE = 6.sp
-private val CUSTOM_LABEL_MAX_FONT_SIZE = 16.sp
+private val CUSTOM_LABEL_MAX_FONT_SIZE = 15.sp
 
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -715,6 +757,8 @@ fun AnalogStick(
     var knobOffset by remember { mutableStateOf(Offset.Zero) }
     var activePointer by remember { mutableStateOf<PointerId?>(null) }
 
+    val hudColors = WireTheme.colors
+
     Box(
         modifier = Modifier
             .offset(
@@ -723,13 +767,12 @@ fun AnalogStick(
             )
             .size(sizeDp)
             .graphicsLayer { alpha = dpad.opacity }
-            .background(
-                when {
-                    !dpad.enabled -> Color.White.copy(alpha = 0.05f)
-                    else -> Color.Transparent
-                },
-                CircleShape
+            .then(
+                if (isSelected) {
+                    Modifier.cornerBrackets(color = hudColors.accent, length = 9.dp, strokeWidth = 1.5.dp)
+                } else Modifier
             )
+            .background(Color.Transparent, CircleShape)
             .border(
                 width = when {
                     isSelected -> 2.dp
@@ -737,7 +780,7 @@ fun AnalogStick(
                     else -> 0.dp
                 },
                 color = when {
-                    isSelected -> Color.Black
+                    isSelected -> hudColors.accent
                     !dpad.enabled -> Color.White.copy(alpha = 0.25f)
                     else -> Color.Transparent
                 },
@@ -828,22 +871,55 @@ fun AnalogStick(
                 }
             }
     ) {
-        AnalogStickVisual(knobOffset)
+        AnalogStickVisual(knobOffset, isActive = activePointer != null)
     }
 }
 
 @Composable
-private fun AnalogStickVisual(knobOffset: Offset) {
+private fun AnalogStickVisual(knobOffset: Offset, isActive: Boolean) {
+    val hudColors = WireTheme.colors
+    val ringColor = if (isActive) hudColors.accent else hudColors.lineStrong
+
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Color.White.copy(alpha = 0.15f),
-                CircleShape
-            ),
-        contentAlignment = Alignment.Center
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
     ) {
-        // Thumb
+        // Precision crosshair & concentric reticle rings
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val r = size.minDimension / 2f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val sw = 1.dp.toPx()
+
+            // Outer ring
+            drawCircle(
+                color = ringColor.copy(alpha = if (isActive) 0.95f else 0.7f),
+                radius = r - sw,
+                center = center,
+                style = Stroke(width = if (isActive) 1.8.dp.toPx() else 1.2.dp.toPx()),
+            )
+            // Inner deadzone ring
+            drawCircle(
+                color = ringColor.copy(alpha = 0.22f),
+                radius = r * 0.42f,
+                center = center,
+                style = Stroke(width = 0.8.dp.toPx()),
+            )
+            // Hairline crosshair lines
+            drawLine(
+                color = ringColor.copy(alpha = 0.20f),
+                start = Offset(center.x - r * 0.85f, center.y),
+                end = Offset(center.x + r * 0.85f, center.y),
+                strokeWidth = 0.8.dp.toPx(),
+            )
+            drawLine(
+                color = ringColor.copy(alpha = 0.20f),
+                start = Offset(center.x, center.y - r * 0.85f),
+                end = Offset(center.x, center.y + r * 0.85f),
+                strokeWidth = 0.8.dp.toPx(),
+            )
+        }
+
+        // Thumb puck
         Box(
             modifier = Modifier
                 .offset {
@@ -852,12 +928,27 @@ private fun AnalogStickVisual(knobOffset: Offset) {
                         knobOffset.y.roundToInt()
                     )
                 }
-                .size(28.dp)
+                .size(32.dp)
                 .background(
-                    Color.White.copy(alpha = 0.5f),
-                    CircleShape
+                    if (isActive) hudColors.accentDim else Color.Black.copy(alpha = 0.7f),
+                    CircleShape,
                 )
-        )
+                .border(
+                    width = if (isActive) 2.dp else 1.5.dp,
+                    color = if (isActive) hudColors.accent else hudColors.lineStrong,
+                    shape = CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .background(
+                        if (isActive) hudColors.accent else hudColors.lineStrong,
+                        CircleShape,
+                    )
+            )
+        }
     }
 }
 
@@ -922,6 +1013,8 @@ fun DpadButtons(
 
     val subSizeDp = screenWidth * subSize
 
+    val hudColors = WireTheme.colors
+
     Box(
         modifier = Modifier
             .offset(
@@ -930,6 +1023,11 @@ fun DpadButtons(
             )
             .size(sizeDp)
             .graphicsLayer { alpha = dpad.opacity }
+            .then(
+                if (isSelected) {
+                    Modifier.cornerBrackets(color = hudColors.accent, length = 9.dp, strokeWidth = 1.5.dp)
+                } else Modifier
+            )
             .background(Color.Transparent)
             .border(
                 width = when {
@@ -938,7 +1036,7 @@ fun DpadButtons(
                     else -> 0.dp
                 },
                 color = when {
-                    isSelected -> Color.Black
+                    isSelected -> hudColors.accent
                     !dpad.enabled -> Color.White.copy(alpha = 0.25f)
                     else -> Color.Transparent
                 },
@@ -971,6 +1069,24 @@ fun DpadButtons(
                 )
             }
     ) {
+        // Subtle center reticle dot
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val arm = size.minDimension * 0.14f
+            drawLine(
+                color = hudColors.lineStrong.copy(alpha = 0.22f),
+                start = Offset(c.x - arm, c.y),
+                end = Offset(c.x + arm, c.y),
+                strokeWidth = 1.dp.toPx(),
+            )
+            drawLine(
+                color = hudColors.lineStrong.copy(alpha = 0.22f),
+                start = Offset(c.x, c.y - arm),
+                end = Offset(c.x, c.y + arm),
+                strokeWidth = 1.dp.toPx(),
+            )
+        }
+
         subButtons.forEach { btn ->
             val isPressed = btn.id in pressedControlIds
 
@@ -989,14 +1105,22 @@ fun DpadButtons(
                 modifier = Modifier
                     .offset(x = relOffsetX, y = relOffsetY)
                     .size(subSizeDp)
-                    .background(Color.Transparent),
+                    .background(
+                        if (isPressed) hudColors.accentDim else Color.Transparent,
+                        WireShape,
+                    )
+                    .border(
+                        width = if (isPressed) 1.dp else 0.5.dp,
+                        color = if (isPressed) hudColors.accent else hudColors.lineStrong.copy(alpha = 0.2f),
+                        shape = WireShape,
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
+                WireIcon(
                     painter = painterResource(R.drawable.ic_dpad_chevron),
                     contentDescription = btn.key.name,
                     modifier = Modifier
-                        .size(subSizeDp * 0.75f)
+                        .size(subSizeDp * 0.72f)
                         .rotate(
                             when (btn.key) {
                                 GamepadKey.DPAD_DOWN -> 0f
@@ -1006,14 +1130,13 @@ fun DpadButtons(
                                 else -> 0f
                             }
                         ),
-                    tint = if (isPressed) Color.Black else Color.White
+                    tint = if (isPressed) hudColors.accent else hudColors.lineStrong
                 )
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditPanel(
     element: ControllerElement?,
@@ -1023,12 +1146,13 @@ fun EditPanel(
     onReset: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val hudColors = WireTheme.colors
     var offsetX by remember {
         mutableFloatStateOf(40f)
     }
 
     var offsetY by remember {
-        mutableFloatStateOf(120f)
+        mutableFloatStateOf(-40f)
     }
 
     val isAllSelected = element == null
@@ -1046,29 +1170,17 @@ fun EditPanel(
                     offsetY.roundToInt()
                 )
             }
-            .width(260.dp)
-            .background(
-                Color.Black.copy(alpha = 0.92f),
-                RoundedCornerShape(20.dp)
-            )
-            .border(
-                1.dp,
-                Color.White.copy(alpha = 0.15f),
-                RoundedCornerShape(20.dp)
-            )
+            .width(268.dp)
+            .background(Color(0xF5000000), WireShape)
+            .border(1.dp, hudColors.lineStrong, WireShape)
+            .cornerBrackets(color = hudColors.accent, length = 8.dp, strokeWidth = 1.5.dp)
     ) {
 
         Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        Color.White.copy(alpha = 0.08f),
-                        RoundedCornerShape(
-                            topStart = 20.dp,
-                            topEnd = 20.dp
-                        )
-                    )
+                    .background(hudColors.accentDim.copy(alpha = 0.45f))
                     .pointerInput(Unit) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()
@@ -1077,122 +1189,131 @@ fun EditPanel(
                             offsetY += dragAmount.y
                         }
                     }
-                    .padding(
-                        horizontal = 16.dp,
-                        vertical = 12.dp
-                    ),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-
-                Text(
-                    text = element?.id ?: "All",
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleSmall,
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .background(hudColors.accent)
+                )
+                Spacer(Modifier.width(8.dp))
+                WireText(
+                    text = (element?.id ?: "ALL ELEMENTS").uppercase(),
+                    color = hudColors.textPrimary,
+                    style = WireTheme.type.label.copy(fontWeight = FontWeight.Bold),
                     modifier = Modifier.weight(1f)
                 )
 
-                IconButton(
+                WireIconButton(
                     onClick = onReset,
-                    modifier = Modifier.size(32.dp)
+                    borderColor = hudColors.line,
+                    modifier = Modifier.size(30.dp),
                 ) {
-                    Icon(
+                    WireIcon(
                         painterResource(R.drawable.ic_refresh),
                         contentDescription = "Reset Customizations",
-                        tint = Color.White
+                        tint = hudColors.textPrimary,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
 
+                Spacer(Modifier.width(6.dp))
+
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
-                        .background(
-                            Color.White.copy(alpha = 0.08f),
-                            CircleShape
-                        ),
+                        .size(30.dp)
+                        .border(1.dp, hudColors.line, WireShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
+                    WireText(
                         "≡",
-                        color = Color.White
+                        style = WireTheme.type.mono,
+                        color = hudColors.textSecondary,
                     )
                 }
             }
 
+            WireDivider(color = hudColors.line)
+
             Column(
-                modifier = Modifier.padding(16.dp)
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = "Size",
-                    color = Color.White
-                )
-
-                Slider(
-                    value = currentSize,
-                    onValueChange = { value ->
-                        if (isAllSelected) {
-                            onUpdateAll(value, null, null)
-                        } else {
-                            element.let {
-                                when (it) {
-                                    is ButtonElement -> onUpdate(it.copy(size = value))
-                                    is AnalogStickElement -> onUpdate(it.copy(size = value))
-                                    is DpadElement -> onUpdate(it.copy(size = value))
-                                }
-                            }
-                        }
-                    },
-                    valueRange = 0.05f..0.3f,
-                    thumb = {
-                        Box(
-                            modifier = Modifier
-                                .size(16.dp)
-                                .background(
-                                    color = MaterialTheme.colorScheme.primary,
-                                    shape = CircleShape
-                                )
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        WireText(
+                            text = "SIZE",
+                            style = WireTheme.type.labelSmall,
+                            color = hudColors.textSecondary,
+                        )
+                        WireText(
+                            text = "${(currentSize * 100).roundToInt()}%",
+                            style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = hudColors.accent,
                         )
                     }
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                Text(
-                    text = "Opacity",
-                    color = Color.White
-                )
-
-                Slider(
-                    value = currentOpacity,
-                    onValueChange = { value ->
-                        if (isAllSelected) {
-                            onUpdateAll(null, value, null)
-                        } else {
-                            element.let {
-                                when (it) {
-                                    is ButtonElement -> onUpdate(it.copy(opacity = value))
-                                    is AnalogStickElement -> onUpdate(it.copy(opacity = value))
-                                    is DpadElement -> onUpdate(it.copy(opacity = value))
+                    WireSlider(
+                        value = currentSize,
+                        onValueChange = { value ->
+                            if (isAllSelected) {
+                                onUpdateAll(value, null, null)
+                            } else {
+                                element.let {
+                                    when (it) {
+                                        is ButtonElement -> onUpdate(it.copy(size = value))
+                                        is AnalogStickElement -> onUpdate(it.copy(size = value))
+                                        is DpadElement -> onUpdate(it.copy(size = value))
+                                    }
                                 }
                             }
-                        }
-                    },
-                    valueRange = 0.1f..1f,
-                    thumb = {
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .background(
-                                    color = MaterialTheme.colorScheme.primary,
-                                    shape = CircleShape
-                                )
+                        },
+                        valueRange = 0.05f..0.3f,
+                        accentColor = hudColors.accent,
+                    )
+                }
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        WireText(
+                            text = "OPACITY",
+                            style = WireTheme.type.labelSmall,
+                            color = hudColors.textSecondary,
+                        )
+                        WireText(
+                            text = "${(currentOpacity * 100).roundToInt()}%",
+                            style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = hudColors.accent,
                         )
                     }
-                )
-
-                Spacer(Modifier.height(12.dp))
+                    WireSlider(
+                        value = currentOpacity,
+                        onValueChange = { value ->
+                            if (isAllSelected) {
+                                onUpdateAll(null, value, null)
+                            } else {
+                                element.let {
+                                    when (it) {
+                                        is ButtonElement -> onUpdate(it.copy(opacity = value))
+                                        is AnalogStickElement -> onUpdate(it.copy(opacity = value))
+                                        is DpadElement -> onUpdate(it.copy(opacity = value))
+                                    }
+                                }
+                            }
+                        },
+                        valueRange = 0.1f..1f,
+                        accentColor = hudColors.accent,
+                    )
+                }
 
                 if (element is ButtonElement) {
-                    OutlinedTextField(
+                    WireTextField(
                         value = element.label.orEmpty(),
                         onValueChange = { raw ->
                             val cleaned = raw
@@ -1201,38 +1322,29 @@ fun EditPanel(
                                 .take(MAX_BUTTON_LABEL_LENGTH)
                             onUpdate(element.copy(label = cleaned.ifBlank { null }))
                         },
-                        label = { Text("Custom label") },
-                        placeholder = { Text(element.key.name) },
-                        supportingText = {
-                            Text("${element.label.orEmpty().length}/$MAX_BUTTON_LABEL_LENGTH")
-                        },
+                        label = "Custom Label",
+                        placeholder = element.key.name,
+                        supportingText = "${element.label.orEmpty().length}/$MAX_BUTTON_LABEL_LENGTH",
                         singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
-                            focusedLabelColor = MaterialTheme.colorScheme.primary,
-                            unfocusedLabelColor = Color.White.copy(alpha = 0.7f),
-                            cursorColor = MaterialTheme.colorScheme.primary
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                        borderColor = hudColors.line,
+                        focusedBorderColor = hudColors.accent,
                     )
-
-                    Spacer(Modifier.height(12.dp))
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                WireDivider(color = hudColors.lineSubtle)
 
-                    Text(
-                        text = "Enabled",
-                        color = Color.White,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    WireText(
+                        text = "ENABLED",
+                        style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = hudColors.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
 
-                    MaterialSwitch(
+                    WireSwitch(
                         checked = currentEnabled,
                         onCheckedChange = { enabled ->
                             if (isAllSelected) {
@@ -1278,101 +1390,117 @@ fun FullScreen() {
 }
 
 @Composable
-fun GamepadButtonLabel(keyName: String) {
+fun GamepadButtonLabel(keyName: String, tint: Color = WireTheme.colors.textPrimary) {
     when (keyName) {
-        "A" -> Text("A", style = labelStyle(), color = Color.White)
-        "B" -> Text("B", style = labelStyle(), color = Color.White)
-        "X" -> Text("X", style = labelStyle(), color = Color.White)
-        "Y" -> Text("Y", style = labelStyle(), color = Color.White)
+        "A" -> WireText("A", style = labelStyle(), color = tint)
+        "B" -> WireText("B", style = labelStyle(), color = tint)
+        "X" -> WireText("X", style = labelStyle(), color = tint)
+        "Y" -> WireText("Y", style = labelStyle(), color = tint)
 
-        "DPAD_UP" -> Icon(
+        "DPAD_UP" -> WireIcon(
             painter = painterResource(R.drawable.ic_dpad_chevron),
-            tint = Color.White,
+            tint = tint,
             contentDescription = "D-Pad Up",
             modifier = Modifier.size(16.dp).rotate(180f)
         )
-        "DPAD_DOWN" -> Icon(
+        "DPAD_DOWN" -> WireIcon(
             painter = painterResource(R.drawable.ic_dpad_chevron),
-            tint = Color.White,
+            tint = tint,
             contentDescription = "D-Pad Down",
             modifier = Modifier.size(16.dp)
         )
-        "DPAD_LEFT" -> Icon(
+        "DPAD_LEFT" -> WireIcon(
             painter = painterResource(R.drawable.ic_dpad_chevron),
-            tint = Color.White,
+            tint = tint,
             contentDescription = "D-Pad Left",
             modifier = Modifier.size(16.dp).rotate(90f)
         )
-        "DPAD_RIGHT" -> Icon(
+        "DPAD_RIGHT" -> WireIcon(
             painter = painterResource(R.drawable.ic_dpad_chevron),
-            tint = Color.White,
+            tint = tint,
             contentDescription = "D-Pad Right",
             modifier = Modifier.size(16.dp).rotate(270f)
         )
 
-        "LB" -> Text("LB", style = smallLabelStyle(), color = Color.White)
-        "RB" -> Text("RB", style = smallLabelStyle(), color = Color.White)
+        "LB" -> WireText("LB", style = smallLabelStyle(), color = tint)
+        "RB" -> WireText("RB", style = smallLabelStyle(), color = tint)
 
-        "START", "MENU" -> Icon(
+        "START", "MENU" -> WireIcon(
             painter = painterResource(R.drawable.ic_menu),
-            tint = Color.White,
-            contentDescription = "Menu"
+            tint = tint,
+            contentDescription = "Menu",
+            modifier = Modifier.size(20.dp),
         )
 
-        "SELECT", "VIEW" -> Icon(
+        "SELECT", "VIEW" -> WireIcon(
             painter = painterResource(R.drawable.ic_view),
-            tint = Color.White,
-            contentDescription = "View"
+            tint = tint,
+            contentDescription = "View",
+            modifier = Modifier.size(20.dp),
         )
 
-        else -> Text(keyName, style = smallLabelStyle(), color = Color.White)
+        else -> WireText(keyName, style = smallLabelStyle(), color = tint)
     }
 }
 
 @Composable
 private fun LatencyIndicator(viewModel: GPEmulationViewModel, modifier: Modifier = Modifier) {
     val lastLatency by viewModel.lastLatency.collectAsState()
-    Text(
-        text = if (lastLatency != null) String.format("%.1f ms", lastLatency) else "",
-        modifier = modifier.padding(start = 25.dp),
-        color = Color.White
-    )
+    val hudColors = WireTheme.colors
+    if (lastLatency != null) {
+        Row(
+            modifier = modifier
+                .padding(start = 16.dp, top = 10.dp)
+                .background(Color(0xCC000000), WireShape)
+                .border(1.dp, hudColors.line, WireShape)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .background(hudColors.accent)
+            )
+            WireText(
+                text = String.format("%.1f MS", lastLatency),
+                style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = hudColors.accent,
+            )
+        }
+    }
 }
 
 @Composable
-private fun labelStyle() = MaterialTheme.typography.titleLarge.copy(
+private fun labelStyle() = WireTheme.type.titleLarge.copy(
     fontWeight = FontWeight.Bold
 )
 
 @Composable
-private fun smallLabelStyle() = MaterialTheme.typography.labelMedium
+private fun smallLabelStyle() = WireTheme.type.label.copy(
+    fontWeight = FontWeight.Bold
+)
 
 @Composable
 fun ModeGuideOverlay(
     guideText: String,
     modifier: Modifier = Modifier
 ) {
+    val hudColors = WireTheme.colors
     var isVisible by remember { mutableStateOf(true) }
 
     if (isVisible) {
         Box(
             modifier = modifier
-                .background(
-                    Color.Black.copy(alpha = 0.45f),
-                    RoundedCornerShape(8.dp)
-                )
-                .border(
-                    1.dp,
-                    Color.White.copy(alpha = 0.12f),
-                    RoundedCornerShape(8.dp)
-                )
-                .clickable { isVisible = false }
+                .background(Color(0xCC000000), WireShape)
+                .border(1.dp, hudColors.line, WireShape)
+                .wireClickable { isVisible = false }
                 .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
-            Text(
+            WireText(
                 text = guideText,
-                color = Color.White.copy(alpha = 0.8f),
-                style = MaterialTheme.typography.bodySmall.copy(
+                color = hudColors.textPrimary.copy(alpha = 0.85f),
+                style = WireTheme.type.monoSmall.copy(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     lineHeight = 15.sp
@@ -1382,22 +1510,15 @@ fun ModeGuideOverlay(
     } else {
         Box(
             modifier = modifier
-                .background(
-                    Color.Black.copy(alpha = 0.35f),
-                    RoundedCornerShape(6.dp)
-                )
-                .border(
-                    1.dp,
-                    Color.White.copy(alpha = 0.10f),
-                    RoundedCornerShape(6.dp)
-                )
-                .clickable { isVisible = true }
+                .background(Color(0xAA000000), WireShape)
+                .border(1.dp, hudColors.line, WireShape)
+                .wireClickable { isVisible = true }
                 .padding(horizontal = 8.dp, vertical = 4.dp)
         ) {
-            Text(
-                text = "Guide ▾",
-                color = Color.White.copy(alpha = 0.5f),
-                style = MaterialTheme.typography.labelSmall
+            WireText(
+                text = "GUIDE ▾",
+                color = hudColors.textSecondary,
+                style = WireTheme.type.labelSmall
             )
         }
     }

@@ -1,19 +1,46 @@
 package io.github.controlbridge.ui.remap
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.controlbridge.models.*
+import io.github.controlbridge.WireTheme
+import io.github.controlbridge.models.GamepadKey
+import io.github.controlbridge.models.GestureType
+import io.github.controlbridge.models.Macro
+import io.github.controlbridge.models.Mapping
+import io.github.controlbridge.models.MappingAction
+import io.github.controlbridge.models.Mode
+import io.github.controlbridge.ui.components.WireBottomSheet
+import io.github.controlbridge.ui.components.WireButton
+import io.github.controlbridge.ui.components.WireRadioIndicator
+import io.github.controlbridge.ui.components.WireSectionHeader
+import io.github.controlbridge.ui.components.WireSegmentedControl
+import io.github.controlbridge.ui.components.WireShape
+import io.github.controlbridge.ui.components.WireText
+import io.github.controlbridge.ui.components.WireTextButton
+import io.github.controlbridge.ui.components.wireClickable
 
 enum class ActionType { SINGLE_BUTTON, MULTI_BUTTON, MACRO }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MappingEditorSheet(
     controlId: String,
@@ -24,9 +51,8 @@ fun MappingEditorSheet(
     onSave: (Mapping?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val colors = WireTheme.colors
 
-    // Determine initial state from current mapping
     var actionType by remember {
         mutableStateOf(
             when (currentMapping?.action) {
@@ -47,7 +73,7 @@ fun MappingEditorSheet(
     var selectedKeys by remember {
         mutableStateOf(
             (currentMapping?.action as? MappingAction.MultiButton)?.keys?.toSet()
-                ?: emptySet<GamepadKey>()
+                ?: emptySet()
         )
     }
 
@@ -57,104 +83,92 @@ fun MappingEditorSheet(
         )
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState
+    WireBottomSheet(
+        onDismiss = onDismiss,
+        title = gesture.displayName(),
+        subtitle = "Control // $controlId",
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 16.dp)
-                .verticalScroll(rememberScrollState())
-        ) {
-            Text(
-                "Edit: ${gesture.displayName()}",
-                style = MaterialTheme.typography.titleLarge
-            )
+        WireSectionHeader(text = "Action Type", accent = true)
+        WireSegmentedControl(
+            options = listOf("Single", "Multi", "Macro"),
+            selectedIndex = actionType.ordinal,
+            onSelect = { idx -> actionType = ActionType.entries[idx] },
+        )
 
-            Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(16.dp))
 
-            // Action type selector
-            Text("Action Type", style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(8.dp))
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                ActionType.entries.forEachIndexed { index, type ->
-                    SegmentedButton(
-                        selected = actionType == type,
-                        onClick = { actionType = type },
-                        shape = SegmentedButtonDefaults.itemShape(index, ActionType.entries.size)
-                    ) {
-                        Text(
-                            when (type) {
-                                ActionType.SINGLE_BUTTON -> "Single"
-                                ActionType.MULTI_BUTTON -> "Multi"
-                                ActionType.MACRO -> "Macro"
-                            }
-                        )
-                    }
-                }
+        when (actionType) {
+            ActionType.SINGLE_BUTTON -> {
+                WireSectionHeader(text = "Select Button")
+                ButtonGrid(
+                    selectedKeys = setOf(selectedKey),
+                    onToggle = { key -> selectedKey = key },
+                    singleSelect = true
+                )
             }
 
-            Spacer(Modifier.height(16.dp))
+            ActionType.MULTI_BUTTON -> {
+                WireSectionHeader(text = "Select Buttons (Toggle)")
+                ButtonGrid(
+                    selectedKeys = selectedKeys,
+                    onToggle = { key ->
+                        selectedKeys = if (key in selectedKeys) selectedKeys - key
+                        else selectedKeys + key
+                    },
+                    singleSelect = false
+                )
+                Spacer(Modifier.height(8.dp))
+                WireText(
+                    text = "Buttons stay held while your finger is on screen.",
+                    style = WireTheme.type.bodySmall,
+                    color = colors.textSecondary,
+                )
+            }
 
-            when (actionType) {
-                ActionType.SINGLE_BUTTON -> {
-                    Text("Select Button", style = MaterialTheme.typography.labelLarge)
-                    Spacer(Modifier.height(8.dp))
-                    ButtonGrid(
-                        selectedKeys = setOf(selectedKey),
-                        onToggle = { key -> selectedKey = key },
-                        singleSelect = true
-                    )
-                }
-
-                ActionType.MULTI_BUTTON -> {
-                    Text("Select Buttons (tap to toggle)", style = MaterialTheme.typography.labelLarge)
-                    Spacer(Modifier.height(8.dp))
-                    ButtonGrid(
-                        selectedKeys = selectedKeys,
-                        onToggle = { key ->
-                            selectedKeys = if (key in selectedKeys) selectedKeys - key
-                                           else selectedKeys + key
-                        },
-                        singleSelect = false
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Buttons stay held while your finger is on screen",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                ActionType.MACRO -> {
-                    if (availableMacros.isEmpty()) {
-                        Text(
-                            "No macros defined. Create macros first via Manage Macros.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error
+            ActionType.MACRO -> {
+                if (availableMacros.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, colors.danger.copy(alpha = 0.7f), WireShape)
+                            .padding(12.dp),
+                    ) {
+                        WireText(
+                            text = "[!] No macros defined. Create macros first via Manage Macros.",
+                            style = WireTheme.type.monoSmall,
+                            color = colors.danger,
                         )
-                    } else {
-                        Text("Select Macro", style = MaterialTheme.typography.labelLarge)
-                        Spacer(Modifier.height(8.dp))
+                    }
+                } else {
+                    WireSectionHeader(text = "Select Macro")
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         availableMacros.forEach { macro ->
+                            val selected = selectedMacroId == macro.id
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .background(if (selected) colors.accentDim else Color.Transparent, WireShape)
+                                    .border(
+                                        1.dp,
+                                        if (selected) colors.accent else colors.line,
+                                        WireShape,
+                                    )
+                                    .wireClickable { selectedMacroId = macro.id }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                RadioButton(
-                                    selected = selectedMacroId == macro.id,
-                                    onClick = { selectedMacroId = macro.id }
-                                )
-                                Spacer(Modifier.width(8.dp))
+                                WireRadioIndicator(selected = selected)
+                                Spacer(Modifier.width(12.dp))
                                 Column {
-                                    Text(macro.name, style = MaterialTheme.typography.bodyLarge)
-                                    Text(
-                                        "${macro.steps.size} steps",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    WireText(
+                                        text = macro.name.uppercase(),
+                                        style = WireTheme.type.titleSmall,
+                                        color = if (selected) colors.accent else colors.textPrimary,
+                                    )
+                                    WireText(
+                                        text = "${macro.steps.size} STEP${if (macro.steps.size != 1) "S" else ""}",
+                                        style = WireTheme.type.labelSmall,
+                                        color = colors.textSecondary,
                                     )
                                 }
                             }
@@ -162,38 +176,37 @@ fun MappingEditorSheet(
                     }
                 }
             }
+        }
 
-            Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(24.dp))
 
-            // Action buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                TextButton(onClick = { onSave(null) }) {
-                    Text("Clear")
-                }
-                Button(
-                    onClick = {
-                        val action = when (actionType) {
-                            ActionType.SINGLE_BUTTON -> MappingAction.ButtonPress(selectedKey)
-                            ActionType.MULTI_BUTTON -> {
-                                if (selectedKeys.isEmpty()) return@Button
-                                MappingAction.MultiButton(selectedKeys.toList())
-                            }
-                            ActionType.MACRO -> {
-                                if (selectedMacroId.isEmpty()) return@Button
-                                MappingAction.TriggerMacro(selectedMacroId)
-                            }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            WireTextButton(
+                text = "Clear",
+                color = colors.danger,
+                onClick = { onSave(null) },
+            )
+            WireButton(
+                text = "Save",
+                onClick = {
+                    val action = when (actionType) {
+                        ActionType.SINGLE_BUTTON -> MappingAction.ButtonPress(selectedKey)
+                        ActionType.MULTI_BUTTON -> {
+                            if (selectedKeys.isEmpty()) return@WireButton
+                            MappingAction.MultiButton(selectedKeys.toList())
                         }
-                        onSave(Mapping(controlId = controlId, gesture = gesture, action = action))
+                        ActionType.MACRO -> {
+                            if (selectedMacroId.isEmpty()) return@WireButton
+                            MappingAction.TriggerMacro(selectedMacroId)
+                        }
                     }
-                ) {
-                    Text("Save")
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
+                    onSave(Mapping(controlId = controlId, gesture = gesture, action = action))
+                },
+            )
         }
     }
 }
@@ -204,6 +217,7 @@ fun ButtonGrid(
     onToggle: (GamepadKey) -> Unit,
     singleSelect: Boolean
 ) {
+    val colors = WireTheme.colors
     val rows = listOf(
         listOf(GamepadKey.A, GamepadKey.B, GamepadKey.X, GamepadKey.Y),
         listOf(GamepadKey.DPAD_UP, GamepadKey.DPAD_DOWN, GamepadKey.DPAD_LEFT, GamepadKey.DPAD_RIGHT),
@@ -211,27 +225,44 @@ fun ButtonGrid(
         listOf(GamepadKey.L3, GamepadKey.R3, GamepadKey.START, GamepadKey.SELECT)
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         rows.forEach { row ->
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 row.forEach { key ->
                     val isSelected = key in selectedKeys
                     val labelText = when (key) {
-                        GamepadKey.DPAD_UP -> "D-Up"
-                        GamepadKey.DPAD_DOWN -> "D-Down"
-                        GamepadKey.DPAD_LEFT -> "D-Left"
-                        GamepadKey.DPAD_RIGHT -> "D-Right"
+                        GamepadKey.DPAD_UP -> "D-UP"
+                        GamepadKey.DPAD_DOWN -> "D-DN"
+                        GamepadKey.DPAD_LEFT -> "D-LT"
+                        GamepadKey.DPAD_RIGHT -> "D-RT"
                         else -> key.name
                     }
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onToggle(key) },
-                        label = { Text(labelText) },
-                        modifier = Modifier.weight(1f)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .background(if (isSelected) colors.accent else Color.Transparent, WireShape)
+                            .border(
+                                width = 1.dp,
+                                color = if (isSelected) colors.accent else colors.line,
+                                shape = WireShape,
+                            )
+                            .wireClickable { onToggle(key) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WireText(
+                            text = labelText,
+                            style = WireTheme.type.labelSmall.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (isSelected) colors.onAccent else colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

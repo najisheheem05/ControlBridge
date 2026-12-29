@@ -1,22 +1,53 @@
 package io.github.controlbridge.ui.remap
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.controlbridge.R
-import io.github.controlbridge.models.*
+import io.github.controlbridge.WireTheme
+import io.github.controlbridge.models.AnalogStickElement
+import io.github.controlbridge.models.ButtonElement
+import io.github.controlbridge.models.DpadElement
+import io.github.controlbridge.models.GestureType
+import io.github.controlbridge.models.Macro
+import io.github.controlbridge.models.MappingAction
+import io.github.controlbridge.models.Mode
 import io.github.controlbridge.profile.ProfileStorage
-import io.github.controlbridge.profile.ProfileStorage.activeMode
+import io.github.controlbridge.ui.components.WireDivider
+import io.github.controlbridge.ui.components.WireDropdownItem
+import io.github.controlbridge.ui.components.WireDropdownMenu
+import io.github.controlbridge.ui.components.WireOutlinedButton
+import io.github.controlbridge.ui.components.WireSectionHeader
+import io.github.controlbridge.ui.components.WireShape
+import io.github.controlbridge.ui.components.WireText
+import io.github.controlbridge.ui.components.WireTopBar
+import io.github.controlbridge.ui.components.wireClickable
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RemapScreen(
     profileId: String,
@@ -24,6 +55,7 @@ fun RemapScreen(
     navigateToMacros: (String, String) -> Unit  // profileId, modeId
 ) {
     val context = LocalContext.current
+    val colors = WireTheme.colors
     var profile by remember {
         mutableStateOf(ProfileStorage.load(context, profileId)!!)
     }
@@ -44,34 +76,42 @@ fun RemapScreen(
     var editingControl by remember { mutableStateOf<String?>(null) }
     var editingGesture by remember { mutableStateOf<GestureType?>(null) }
     var showMappingEditor by remember { mutableStateOf(false) }
+    var modeDropdownExpanded by remember { mutableStateOf(false) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Remap Controls") },
-                navigationIcon = {
-                    IconButton(onClick = navigateBack) {
-                        Icon(painterResource(R.drawable.ic_keyboard_arrow_left), "Back")
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+    ) {
+        WireTopBar(
+            title = "Remap",
+            subtitle = profile.name,
+            onBack = navigateBack,
+            actions = {
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .border(1.dp, colors.accent, WireShape)
+                            .wireClickable { modeDropdownExpanded = true }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        WireText(
+                            text = "▾ ${activeMode.name.uppercase()}",
+                            style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = colors.accent,
+                            maxLines = 1,
+                        )
                     }
-                },
-                actions = {
-                    // Mode selector dropdown
-                    var modeDropdownExpanded by remember { mutableStateOf(false) }
-                    TextButton(onClick = { modeDropdownExpanded = true }) {
-                        Text("Mode: ${activeMode.name}")
-                    }
-                    DropdownMenu(
+                    WireDropdownMenu(
                         expanded = modeDropdownExpanded,
-                        onDismissRequest = { modeDropdownExpanded = false }
+                        onDismissRequest = { modeDropdownExpanded = false },
                     ) {
                         profile.modes.forEach { mode ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        mode.name,
-                                        fontWeight = if (mode.id == selectedModeId) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                },
+                            WireDropdownItem(
+                                text = mode.name,
+                                selected = mode.id == selectedModeId,
                                 onClick = {
                                     selectedModeId = mode.id
                                     modeDropdownExpanded = false
@@ -80,16 +120,26 @@ fun RemapScreen(
                         }
                     }
                 }
-            )
-        }
-    ) { padding ->
+            }
+        )
+
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
+                .weight(1f)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            WireOutlinedButton(
+                text = "Manage Macros (${activeMode.macros.size})",
+                leadingIcon = R.drawable.ic_add,
+                borderColor = colors.accent,
+                textColor = colors.accent,
+                onClick = { navigateToMacros(profileId, selectedModeId) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
             buttons.forEach { button ->
                 ControlGestureSection(
                     button = button,
@@ -100,37 +150,28 @@ fun RemapScreen(
                         showMappingEditor = true
                     }
                 )
-                Spacer(Modifier.height(16.dp))
             }
 
-            // Analog stick section
-            Text(
-                "Analog Stick",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-            Text(
-                "Maps directly to left analog axis (no gesture remapping)",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(Modifier.height(24.dp))
-
-            // Macro management button
-            OutlinedButton(
-                onClick = { navigateToMacros(profileId, selectedModeId) },
-                modifier = Modifier.fillMaxWidth()
+            // Analog stick info block
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, colors.line, WireShape)
+                    .padding(14.dp),
             ) {
-                Text("+ Manage Macros")
+                WireSectionHeader(text = "Analog Stick")
+                Spacer(Modifier.height(4.dp))
+                WireText(
+                    text = "Maps directly to left analog axis (no gesture remapping).",
+                    style = WireTheme.type.bodySmall,
+                    color = colors.textSecondary,
+                )
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
         }
     }
 
-    // Mapping editor bottom sheet
     if (showMappingEditor && editingControl != null && editingGesture != null) {
         MappingEditorSheet(
             controlId = editingControl!!,
@@ -152,7 +193,6 @@ fun RemapScreen(
                     modes = profile.modes.map { if (it.id == updatedMode.id) updatedMode else it },
                     updatedAt = System.currentTimeMillis()
                 )
-                // Persist
                 val profiles = ProfileStorage.load(context)
                 val idx = profiles.indexOfFirst { it.id == profile.id }
                 if (idx != -1) {
@@ -172,23 +212,50 @@ fun ControlGestureSection(
     activeMode: Mode,
     onEditGesture: (GestureType) -> Unit
 ) {
-    Text(
-        "Button ${button.key.name}",
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold
-    )
-    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+    val colors = WireTheme.colors
+    val displayTitle = button.label?.takeIf { it.isNotBlank() }?.let { "${button.key.name} · $it" } ?: button.key.name
 
-    GestureType.entries.forEach { gesture ->
-        val mapping = activeMode.mappings.find {
-            it.controlId == button.id && it.gesture == gesture
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, colors.line, WireShape)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.accentDim.copy(alpha = 0.4f))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            WireText(
+                text = "BTN // ${displayTitle.uppercase()}",
+                style = WireTheme.type.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = colors.textPrimary,
+            )
+            val mappedCount = activeMode.mappings.count { it.controlId == button.id }
+            WireText(
+                text = "$mappedCount/${GestureType.entries.size}",
+                style = WireTheme.type.labelSmall,
+                color = if (mappedCount > 0) colors.accent else colors.textMuted,
+            )
         }
-        GestureRow(
-            gestureName = gesture.displayName(),
-            actionText = mapping?.action?.displayText() ?: "(unmapped)",
-            isMapped = mapping != null,
-            onEdit = { onEditGesture(gesture) }
-        )
+        WireDivider(color = colors.line)
+
+        GestureType.entries.forEachIndexed { idx, gesture ->
+            val mapping = activeMode.mappings.find {
+                it.controlId == button.id && it.gesture == gesture
+            }
+            GestureRow(
+                gestureName = gesture.displayName(),
+                actionText = mapping?.action?.displayText(activeMode.macros) ?: "(unmapped)",
+                isMapped = mapping != null,
+                onEdit = { onEditGesture(gesture) }
+            )
+            if (idx < GestureType.entries.lastIndex) {
+                WireDivider(color = colors.lineSubtle)
+            }
+        }
     }
 }
 
@@ -199,33 +266,39 @@ fun GestureRow(
     isMapped: Boolean,
     onEdit: () -> Unit
 ) {
+    val colors = WireTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .wireClickable(onClick = onEdit)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            gestureName,
-            modifier = Modifier.width(100.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium
+        WireText(
+            text = gestureName,
+            modifier = Modifier.width(96.dp),
+            style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Medium),
+            color = colors.textSecondary,
         )
-        Text(
-            "→",
+        WireText(
+            text = "→",
             modifier = Modifier.padding(horizontal = 8.dp),
-            style = MaterialTheme.typography.bodyMedium
+            style = WireTheme.type.monoSmall,
+            color = if (isMapped) colors.accent else colors.textMuted,
         )
-        Text(
-            actionText,
+        WireText(
+            text = actionText,
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (isMapped) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.onSurfaceVariant
+            style = WireTheme.type.mono,
+            color = if (isMapped) colors.accent else colors.textMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-        TextButton(onClick = onEdit) {
-            Text("Edit")
-        }
+        WireText(
+            text = "EDIT",
+            style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = colors.textSecondary,
+        )
     }
 }
 
@@ -237,9 +310,12 @@ fun GestureType.displayName(): String = when (this) {
     GestureType.SWIPE_RIGHT -> "SWIPE RIGHT"
 }
 
-fun MappingAction.displayText(): String = when (this) {
+fun MappingAction.displayText(macros: List<Macro> = emptyList()): String = when (this) {
     is MappingAction.ButtonPress -> key.name
     is MappingAction.MultiButton -> keys.joinToString(" + ") { it.name }
-    is MappingAction.TriggerMacro -> "Macro: $macroId"
+    is MappingAction.TriggerMacro -> {
+        val macroName = macros.firstOrNull { it.id == macroId }?.name
+        if (macroName != null) "Macro: $macroName" else "Macro: $macroId"
+    }
     is MappingAction.SwitchMode -> "Switch Mode"
 }

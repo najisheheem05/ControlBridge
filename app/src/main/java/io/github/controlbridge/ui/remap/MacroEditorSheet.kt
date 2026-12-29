@@ -1,136 +1,158 @@
 package io.github.controlbridge.ui.remap
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import io.github.controlbridge.models.*
+import io.github.controlbridge.R
+import io.github.controlbridge.WireTheme
+import io.github.controlbridge.models.GamepadKey
+import io.github.controlbridge.models.Macro
+import io.github.controlbridge.models.MacroStep
+import io.github.controlbridge.ui.components.WireBottomSheet
+import io.github.controlbridge.ui.components.WireButton
+import io.github.controlbridge.ui.components.WireDialog
+import io.github.controlbridge.ui.components.WireDivider
+import io.github.controlbridge.ui.components.WireIconButton
+import io.github.controlbridge.ui.components.WireOutlinedButton
+import io.github.controlbridge.ui.components.WireSectionHeader
+import io.github.controlbridge.ui.components.WireSegmentedControl
+import io.github.controlbridge.ui.components.WireShape
+import io.github.controlbridge.ui.components.WireText
+import io.github.controlbridge.ui.components.WireTextButton
+import io.github.controlbridge.ui.components.WireTextField
 import java.util.UUID
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MacroEditorSheet(
     macro: Macro?,
     onSave: (Macro) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val colors = WireTheme.colors
     var name by remember { mutableStateOf(macro?.name ?: "") }
-    var steps by remember { mutableStateOf(macro?.steps?.toMutableList() ?: mutableListOf<MacroStep>()) }
+    var steps by remember { mutableStateOf(macro?.steps?.toMutableList() ?: mutableListOf()) }
     var showAddStep by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState
+    WireBottomSheet(
+        onDismiss = onDismiss,
+        title = if (macro != null) "Edit Macro" else "New Macro",
+        subtitle = "${steps.size} STEP${if (steps.size != 1) "S" else ""}",
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 16.dp)
-        ) {
-            Text(
-                if (macro != null) "Edit Macro" else "New Macro",
-                style = MaterialTheme.typography.titleLarge
+        WireTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = "Macro Name",
+            placeholder = "e.g. Quick Combo",
+            singleLine = true,
+        )
+
+        Spacer(Modifier.height(16.dp))
+        WireSectionHeader(text = "Steps", accent = true)
+
+        if (steps.isEmpty()) {
+            WireText(
+                text = "No steps yet. Add steps below.",
+                style = WireTheme.type.bodySmall,
+                color = colors.textSecondary,
+                modifier = Modifier.padding(vertical = 8.dp),
             )
-
-            Spacer(Modifier.height(16.dp))
-
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Macro Name") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            Spacer(Modifier.height(16.dp))
-
-            Text("Steps", style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(8.dp))
-
-            if (steps.isEmpty()) {
-                Text(
-                    "No steps yet. Add steps below.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                // Use a fixed-height container for the steps list
-                Column {
-                    steps.forEachIndexed { index, step ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, colors.line, WireShape)
+            ) {
+                steps.forEachIndexed { index, step ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        WireText(
+                            text = (index + 1).toString().padStart(2, '0'),
+                            modifier = Modifier.width(30.dp),
+                            style = WireTheme.type.labelSmall,
+                            color = colors.accent,
+                        )
+                        WireText(
+                            text = when (step) {
+                                is MacroStep.Press -> "PRESS  ${step.key.name}"
+                                is MacroStep.Release -> "RELEASE  ${step.key.name}"
+                                is MacroStep.Delay -> "DELAY  ${step.millis}ms"
+                            },
+                            modifier = Modifier.weight(1f),
+                            style = WireTheme.type.monoSmall,
+                            color = colors.textPrimary,
+                        )
+                        WireIconButton(
+                            onClick = {
+                                steps = steps.toMutableList().also { it.removeAt(index) }
+                            },
+                            modifier = Modifier.size(28.dp),
                         ) {
-                            Text(
-                                "${index + 1}.",
-                                modifier = Modifier.width(28.dp),
-                                style = MaterialTheme.typography.bodyMedium
+                            WireText(
+                                text = "✕",
+                                style = WireTheme.type.monoSmall,
+                                color = colors.danger,
                             )
-                            Text(
-                                when (step) {
-                                    is MacroStep.Press -> "Press ${step.key.name}"
-                                    is MacroStep.Release -> "Release ${step.key.name}"
-                                    is MacroStep.Delay -> "Delay ${step.millis}ms"
-                                },
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            IconButton(
-                                onClick = {
-                                    steps = steps.toMutableList().also { it.removeAt(index) }
-                                },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Text("✕", style = MaterialTheme.typography.bodyMedium)
-                            }
                         }
+                    }
+                    if (index < steps.lastIndex) {
+                        WireDivider(color = colors.lineSubtle)
                     }
                 }
             }
-
-            Spacer(Modifier.height(12.dp))
-
-            // Add step button
-            OutlinedButton(
-                onClick = { showAddStep = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("+ Add Step")
-            }
-
-            Spacer(Modifier.height(24.dp))
-
-            // Save button
-            Button(
-                onClick = {
-                    if (name.isNotBlank() && steps.isNotEmpty()) {
-                        onSave(
-                            Macro(
-                                id = macro?.id ?: UUID.randomUUID().toString(),
-                                name = name.trim(),
-                                steps = steps.toList()
-                            )
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = name.isNotBlank() && steps.isNotEmpty()
-            ) {
-                Text("Save Macro")
-            }
-
-            Spacer(Modifier.height(16.dp))
         }
+
+        Spacer(Modifier.height(12.dp))
+
+        WireOutlinedButton(
+            text = "Add Step",
+            leadingIcon = R.drawable.ic_add,
+            borderColor = colors.lineStrong,
+            onClick = { showAddStep = true },
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(Modifier.height(20.dp))
+
+        WireButton(
+            text = "Save Macro",
+            onClick = {
+                if (name.isNotBlank() && steps.isNotEmpty()) {
+                    onSave(
+                        Macro(
+                            id = macro?.id ?: UUID.randomUUID().toString(),
+                            name = name.trim(),
+                            steps = steps.toList()
+                        )
+                    )
+                }
+            },
+            enabled = name.isNotBlank() && steps.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 
-    // Add step dialog
     if (showAddStep) {
         AddStepDialog(
             onAdd = { step ->
@@ -147,65 +169,62 @@ fun AddStepDialog(
     onAdd: (MacroStep) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var stepType by remember { mutableStateOf(0) } // 0=Press, 1=Release, 2=Delay
+    val colors = WireTheme.colors
+    var stepType by remember { mutableIntStateOf(0) } // 0=Press, 1=Release, 2=Delay
     var selectedKey by remember { mutableStateOf(GamepadKey.A) }
     var delayMs by remember { mutableStateOf("50") }
 
-    AlertDialog(
+    WireDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Step") },
-        text = {
-            Column {
-                // Step type tabs
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    listOf("Press", "Release", "Delay").forEachIndexed { index, label ->
-                        SegmentedButton(
-                            selected = stepType == index,
-                            onClick = { stepType = index },
-                            shape = SegmentedButtonDefaults.itemShape(index, 3)
-                        ) {
-                            Text(label)
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(16.dp))
+        title = "Add Step",
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                WireSegmentedControl(
+                    options = listOf("Press", "Release", "Delay"),
+                    selectedIndex = stepType,
+                    onSelect = { stepType = it },
+                )
 
                 if (stepType < 2) {
-                    // Button selector
-                    Text("Button", style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.height(8.dp))
+                    WireText(
+                        text = "// BUTTON",
+                        style = WireTheme.type.labelSmall,
+                        color = colors.textSecondary,
+                    )
                     ButtonGrid(
                         selectedKeys = setOf(selectedKey),
                         onToggle = { selectedKey = it },
                         singleSelect = true
                     )
                 } else {
-                    // Delay input
-                    OutlinedTextField(
+                    WireTextField(
                         value = delayMs,
                         onValueChange = { delayMs = it.filter { c -> c.isDigit() } },
-                        label = { Text("Delay (ms)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        label = "Delay (ms)",
+                        placeholder = "50",
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = {
-                val step = when (stepType) {
-                    0 -> MacroStep.Press(selectedKey)
-                    1 -> MacroStep.Release(selectedKey)
-                    else -> MacroStep.Delay(delayMs.toLongOrNull() ?: 50)
-                }
-                onAdd(step)
-            }) {
-                Text("Add")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+        footer = {
+            WireTextButton(
+                text = "Cancel",
+                color = colors.textSecondary,
+                onClick = onDismiss,
+            )
+            WireButton(
+                text = "Add",
+                onClick = {
+                    val step = when (stepType) {
+                        0 -> MacroStep.Press(selectedKey)
+                        1 -> MacroStep.Release(selectedKey)
+                        else -> MacroStep.Delay(delayMs.toLongOrNull() ?: 50)
+                    }
+                    onAdd(step)
+                },
+            )
         }
     )
 }

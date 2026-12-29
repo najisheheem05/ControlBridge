@@ -36,7 +36,9 @@ data class ConfigModel(
     // (Display)
     val showLatency: Boolean = true,
     // Theme Settings
-    val themeMode: Int = 0
+    val themeMode: Int = 2, // 0 = System, 1 = Light, 2 = Dark (Pure Black)
+    val neonAccent: String = "neon_cyan",
+    val fullNeonMode: Boolean = false
 )
 
 object GlobalConfig {
@@ -54,6 +56,8 @@ object GlobalConfig {
     val configFlow: StateFlow<ConfigModel> = _configFlow.asStateFlow()
 
     val themeMode = configFlow.map { it.themeMode }.distinctUntilChanged()
+    val neonAccentFlow = configFlow.map { it.neonAccent }.distinctUntilChanged()
+    val fullNeonModeFlow = configFlow.map { it.fullNeonMode }.distinctUntilChanged()
     val enableRumbleFlow = configFlow.map { it.enableRumble }.distinctUntilChanged()
     val enableUiHapticsFlow = configFlow.map { it.enableUiHaptics }.distinctUntilChanged()
     val showLatencyFlow = configFlow.map { it.showLatency }.distinctUntilChanged()
@@ -161,6 +165,24 @@ object GlobalConfig {
             get() = config.themeMode
             set(value) {
                 config = config.copy(themeMode = value)
+                save()
+            }
+    }
+
+    object NEON_ACCENT {
+        var string: String
+            get() = config.neonAccent
+            set(value) {
+                config = config.copy(neonAccent = value)
+                save()
+            }
+    }
+
+    object FULL_NEON_MODE {
+        var boolean: Boolean
+            get() = config.fullNeonMode
+            set(value) {
+                config = config.copy(fullNeonMode = value)
                 save()
             }
     }
