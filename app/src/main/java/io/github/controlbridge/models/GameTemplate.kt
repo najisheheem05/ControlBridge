@@ -9,6 +9,11 @@ enum class GameTemplate(
         id = "default",
         displayName = "Standard Controller",
         description = "Standard Xbox 360 controller."
+    ),
+    GYRO(
+        id = "gyro",
+        displayName = "Gyro Controller",
+        description = "Motion tilt steering/movement with left joystick disabled."
     )
     // Add new game templates here in the future:
     // EA_FC(id = "ea_fc", displayName = "EA Sports FC", description = "Classic FC mobile touch controls and skill moves."),

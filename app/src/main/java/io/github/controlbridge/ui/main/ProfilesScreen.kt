@@ -63,6 +63,7 @@ import io.github.controlbridge.profile.PresetImportBus
 import io.github.controlbridge.profile.PresetImportEvent
 import io.github.controlbridge.profile.ProfileStorage
 import io.github.controlbridge.ui.components.WireButton
+import io.github.controlbridge.ui.components.WireChip
 import io.github.controlbridge.ui.components.WireDialog
 import io.github.controlbridge.ui.components.WireDivider
 import io.github.controlbridge.ui.components.WireDropdownItem
@@ -93,9 +94,9 @@ fun ProfilesScreen(navigateTo: (String) -> Unit, viewModel: GPEmulationViewModel
         mutableStateListOf<Profile>().apply {
             val loaded = ProfileStorage.load(context)
             if (loaded.isEmpty()) {
-                val defaultProfile = ProfileStorage.createDefaultProfile("Default")
-                add(defaultProfile)
-                ProfileStorage.save(context, listOf(defaultProfile))
+                val initialProfiles = ProfileStorage.createInitialProfiles()
+                addAll(initialProfiles)
+                ProfileStorage.save(context, initialProfiles)
             } else {
                 addAll(loaded)
             }
@@ -105,6 +106,7 @@ fun ProfilesScreen(navigateTo: (String) -> Unit, viewModel: GPEmulationViewModel
     val scope = rememberCoroutineScope()
     var showCreateDialog by remember { mutableStateOf(false) }
     var showLinkDialog by remember { mutableStateOf(false) }
+    var gyroEditingProfile by remember { mutableStateOf<Profile?>(null) }
     var importCandidate by remember { mutableStateOf<Profile?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
     val pendingImport by PresetImportBus.pending.collectAsState()
@@ -277,6 +279,7 @@ fun ProfilesScreen(navigateTo: (String) -> Unit, viewModel: GPEmulationViewModel
                             onClick = { navigateTo("emulation/${it.id}/false") },
                             onEdit = { navigateTo("emulation/${it.id}/true") },
                             onRemap = { navigateTo("remap/${it.id}") },
+                            onGyroSettings = { gyroEditingProfile = it },
                             onShare = { selected ->
                                 runCatching { PresetIO.sharePreset(context, selected) }
                                     .onFailure { error ->
@@ -418,6 +421,21 @@ fun ProfilesScreen(navigateTo: (String) -> Unit, viewModel: GPEmulationViewModel
                 showLinkDialog = false
                 openImportPreview(link, fromLink = true)
             }
+        )
+    }
+
+    gyroEditingProfile?.let { target ->
+        GyroSettingsSheet(
+            profile = target,
+            onSave = { updated ->
+                val idx = profiles.indexOfFirst { it.id == updated.id }
+                if (idx != -1) {
+                    profiles[idx] = updated
+                    ProfileStorage.save(context, profiles.toList())
+                }
+                gyroEditingProfile = null
+            },
+            onDismiss = { gyroEditingProfile = null },
         )
     }
 }
@@ -694,6 +712,7 @@ private fun ProfileCard(
     onClick: (Profile) -> Unit,
     onEdit: (Profile) -> Unit,
     onRemap: (Profile) -> Unit,
+    onGyroSettings: (Profile) -> Unit,
     onShare: (Profile) -> Unit,
     onShareLink: (Profile) -> Unit,
     onCopyLink: (Profile) -> Unit,
@@ -723,11 +742,23 @@ private fun ProfileCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                WireText(
-                    text = index.toString().padStart(2, '0'),
-                    style = WireTheme.type.label,
-                    color = colors.accent,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    WireText(
+                        text = index.toString().padStart(2, '0'),
+                        style = WireTheme.type.label,
+                        color = colors.accent,
+                    )
+                    if (profile.gyro.enabled) {
+                        WireChip(
+                            text = "GYRO",
+                            color = colors.accent,
+                            filled = true,
+                        )
+                    }
+                }
                 Box {
                     WireIconButton(
                         onClick = { menuExpanded = true },
@@ -759,6 +790,14 @@ private fun ProfileCard(
                             onClick = {
                                 menuExpanded = false
                                 onRemap(profile)
+                            }
+                        )
+                        WireDropdownItem(
+                            text = "Gyro Settings",
+                            leadingIcon = R.drawable.ic_refresh,
+                            onClick = {
+                                menuExpanded = false
+                                onGyroSettings(profile)
                             }
                         )
                         WireDivider(color = colors.lineSubtle, modifier = Modifier.padding(vertical = 4.dp))

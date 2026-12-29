@@ -86,12 +86,14 @@ import io.github.controlbridge.dialogs.AppDialog
 import io.github.controlbridge.engine.MacroEngine
 import io.github.controlbridge.engine.MappingEngine
 import io.github.controlbridge.input.GestureRecognizer
+import io.github.controlbridge.input.GyroController
 import io.github.controlbridge.models.AnalogStickElement
 import io.github.controlbridge.models.ButtonElement
 import io.github.controlbridge.models.ControllerElement
 import io.github.controlbridge.models.DpadElement
 import io.github.controlbridge.models.GamepadKey
 import io.github.controlbridge.models.GestureType
+import io.github.controlbridge.models.GyroTarget
 import io.github.controlbridge.models.MAX_BUTTON_LABEL_LENGTH
 import io.github.controlbridge.models.MappingAction
 import io.github.controlbridge.models.Mode
@@ -196,6 +198,67 @@ fun GPEmulationScreen(
             accentPreset = baseColors.accentPreset,
             fullNeon = baseColors.fullNeon,
         )
+    }
+
+    var isLeftStickHeld by remember { mutableStateOf(false) }
+    var gyroAxis by remember { mutableStateOf(Offset.Zero) }
+    var gyroSensorAvailable by remember { mutableStateOf(true) }
+    val latestGyroConfig by rememberUpdatedState(currentProfile.gyro)
+    val latestIsLeftStickHeld by rememberUpdatedState(isLeftStickHeld)
+
+    val gyroController = remember(context) {
+        GyroController(
+            context = context,
+            initialConfig = currentProfile.gyro,
+            onAxisUpdate = { gx, gy ->
+                gyroAxis = Offset(gx, gy)
+                when (latestGyroConfig.target) {
+                    GyroTarget.LEFT_STICK -> {
+                        if (!latestIsLeftStickHeld) {
+                            viewModel.transport?.setLeftAxis(gx, gy)
+                        }
+                    }
+                    GyroTarget.RIGHT_STICK -> {
+                        viewModel.transport?.setRightAxis(gx, gy)
+                    }
+                }
+            }
+        )
+    }
+
+    LaunchedEffect(currentProfile.gyro) {
+        gyroController.updateConfig(currentProfile.gyro)
+    }
+
+    DisposableEffect(lifecycleOwner, isEditMode, currentProfile.gyro.enabled, currentProfile.gyro.axisMode) {
+        val shouldRun = currentProfile.gyro.enabled && !isEditMode
+        if (shouldRun) {
+            gyroSensorAvailable = gyroController.start()
+        } else {
+            gyroController.stop()
+            gyroAxis = Offset.Zero
+        }
+
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    if (shouldRun) {
+                        gyroSensorAvailable = gyroController.start()
+                    }
+                }
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    gyroController.stop()
+                    gyroAxis = Offset.Zero
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            gyroController.stop()
+            gyroAxis = Offset.Zero
+        }
     }
 
     FullScreen()
@@ -386,6 +449,22 @@ fun GPEmulationScreen(
                 modifier = Modifier.align(Alignment.TopStart)
             )
 
+            // Live gyro status & 1-tap recenter badge
+            if (!isEditMode && currentProfile.gyro.enabled) {
+                GyroHudBadge(
+                    target = currentProfile.gyro.target,
+                    axis = gyroAxis,
+                    sensorAvailable = gyroSensorAvailable,
+                    onRecenter = {
+                        UiHaptics.tick(force = true)
+                        gyroController.recenter()
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 10.dp)
+                )
+            }
+
             // Mode guide / legend overlay
             if (!isEditMode && !activeMode.guideText.isNullOrBlank()) {
                 ModeGuideOverlay(
@@ -443,7 +522,8 @@ fun GPEmulationScreen(
                         onSelect = { selectedElementId = element.id },
                         onUpdate = { updated ->
                             currentProfile = currentProfile.updateElement(updated.id) { updated }
-                        }
+                        },
+                        onActiveChange = { isLeftStickHeld = it },
                     )
 
                     is DpadElement -> DpadButtons(
@@ -736,7 +816,8 @@ fun AnalogStick(
     isEditMode: Boolean = false,
     isSelected: Boolean = false,
     onSelect: () -> Unit = {},
-    onUpdate: (AnalogStickElement) -> Unit = {}
+    onUpdate: (AnalogStickElement) -> Unit = {},
+    onActiveChange: (Boolean) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val screenWidthPx = with(density) { screenWidth.toPx() }
@@ -839,6 +920,7 @@ fun AnalogStick(
                             if (change.pressed && activePointer == null) {
                                 activePointer = change.id
                                 controlPointers.add(change.id)
+                                onActiveChange(true)
                                 edgeHapticsArmed = true
                                 UiHaptics.tick()
                             }
@@ -869,6 +951,7 @@ fun AnalogStick(
                             if (change.id == activePointer && change.changedToUp()) {
                                 activePointer = null
                                 controlPointers.remove(change.id)
+                                onActiveChange(false)
                                 knobNormalized = Offset.Zero
                                 edgeHapticsArmed = true
 
@@ -1506,6 +1589,78 @@ private fun LatencyIndicator(viewModel: GPEmulationViewModel, modifier: Modifier
             )
             WireText(
                 text = String.format("%.1f MS", lastLatency),
+                style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = hudColors.accent,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GyroHudBadge(
+    target: GyroTarget,
+    axis: Offset,
+    sensorAvailable: Boolean,
+    onRecenter: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val hudColors = WireTheme.colors
+    val borderColor = if (sensorAvailable) hudColors.line else hudColors.danger
+    val targetLabel = if (target == GyroTarget.LEFT_STICK) "L" else "R"
+
+    Row(
+        modifier = modifier
+            .background(Color(0xCC000000), WireShape)
+            .border(1.dp, borderColor, WireShape)
+            .wireClickable(enabled = sensorAvailable, onClick = onRecenter)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (!sensorAvailable) {
+            WireText(
+                text = "GYRO // NO SENSOR",
+                style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = hudColors.danger,
+            )
+        } else {
+            // Live mini tilt crosshair
+            Canvas(
+                modifier = Modifier
+                    .size(18.dp)
+                    .border(0.75.dp, hudColors.line, WireShape)
+            ) {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val maxTravel = size.minDimension / 2f - 2.5.dp.toPx()
+                drawLine(
+                    color = hudColors.lineSubtle,
+                    start = Offset(0f, cy),
+                    end = Offset(size.width, cy),
+                    strokeWidth = 0.75.dp.toPx(),
+                )
+                drawLine(
+                    color = hudColors.lineSubtle,
+                    start = Offset(cx, 0f),
+                    end = Offset(cx, size.height),
+                    strokeWidth = 0.75.dp.toPx(),
+                )
+                drawCircle(
+                    color = hudColors.accent,
+                    radius = 2.dp.toPx(),
+                    center = Offset(
+                        cx + axis.x.coerceIn(-1f, 1f) * maxTravel,
+                        cy - axis.y.coerceIn(-1f, 1f) * maxTravel,
+                    ),
+                )
+            }
+            WireText(
+                text = "GYRO $targetLabel",
+                style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = hudColors.textPrimary,
+            )
+            WireText(
+                text = "⊕ ZERO",
                 style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = hudColors.accent,
             )
