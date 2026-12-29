@@ -4,6 +4,8 @@ import io.github.controlbridge.models.AnalogStickElement
 import io.github.controlbridge.models.ButtonElement
 import io.github.controlbridge.models.ControllerElement
 import io.github.controlbridge.models.DpadElement
+import io.github.controlbridge.models.MAX_BUTTON_AXIS_SCALE
+import io.github.controlbridge.models.MIN_BUTTON_AXIS_SCALE
 import io.github.controlbridge.models.MappingAction
 import io.github.controlbridge.models.Profile
 import io.github.controlbridge.models.sanitizeButtonLabel
@@ -148,7 +150,9 @@ object PresetCodec {
             y = y.coerceIn(0f, 1f),
             size = size.coerceIn(0.01f, 1f),
             opacity = opacity.coerceIn(0f, 1f),
-            label = sanitizeButtonLabel(label)
+            label = sanitizeButtonLabel(label),
+            widthScale = widthScale.coerceIn(MIN_BUTTON_AXIS_SCALE, MAX_BUTTON_AXIS_SCALE),
+            heightScale = heightScale.coerceIn(MIN_BUTTON_AXIS_SCALE, MAX_BUTTON_AXIS_SCALE),
         )
         is AnalogStickElement -> copy(
             x = x.coerceIn(0f, 1f),

@@ -6,6 +6,14 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 const val MAX_BUTTON_LABEL_LENGTH = 16
+const val MIN_BUTTON_AXIS_SCALE = 0.4f
+const val MAX_BUTTON_AXIS_SCALE = 3.5f
+
+@Serializable
+enum class ButtonShape {
+    CIRCLE,
+    RECTANGLE,
+}
 
 fun sanitizeButtonLabel(label: String?): String? {
     if (label == null) return null
@@ -48,7 +56,10 @@ data class ButtonElement(
     override val opacity: Float,
     override val enabled: Boolean = true,
     val key: GamepadKey,
-    val label: String? = null
+    val label: String? = null,
+    val shape: ButtonShape = ButtonShape.CIRCLE,
+    val widthScale: Float = 1.0f,
+    val heightScale: Float = 1.0f,
 ) : ControllerElement()
 
 @Immutable

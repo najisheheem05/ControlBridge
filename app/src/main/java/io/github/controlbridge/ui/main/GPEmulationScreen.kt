@@ -26,18 +26,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.visible
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -89,12 +93,15 @@ import io.github.controlbridge.input.GestureRecognizer
 import io.github.controlbridge.input.GyroController
 import io.github.controlbridge.models.AnalogStickElement
 import io.github.controlbridge.models.ButtonElement
+import io.github.controlbridge.models.ButtonShape
 import io.github.controlbridge.models.ControllerElement
 import io.github.controlbridge.models.DpadElement
 import io.github.controlbridge.models.GamepadKey
 import io.github.controlbridge.models.GestureType
 import io.github.controlbridge.models.GyroTarget
+import io.github.controlbridge.models.MAX_BUTTON_AXIS_SCALE
 import io.github.controlbridge.models.MAX_BUTTON_LABEL_LENGTH
+import io.github.controlbridge.models.MIN_BUTTON_AXIS_SCALE
 import io.github.controlbridge.models.MappingAction
 import io.github.controlbridge.models.Mode
 import io.github.controlbridge.models.Profile
@@ -105,6 +112,7 @@ import io.github.controlbridge.transport.TransportManager
 import io.github.controlbridge.ui.components.WireDivider
 import io.github.controlbridge.ui.components.WireIcon
 import io.github.controlbridge.ui.components.WireIconButton
+import io.github.controlbridge.ui.components.WireSegmentedControl
 import io.github.controlbridge.ui.components.WireShape
 import io.github.controlbridge.ui.components.WireSlider
 import io.github.controlbridge.ui.components.WireSwitch
@@ -593,6 +601,7 @@ fun GPEmulationScreen(
                             )
                         )
                     },
+                    maxPanelHeight = maxHeight - 24.dp,
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
             }
@@ -650,24 +659,37 @@ fun GamepadButton(
         }
     }
 
-    val sizeDp = screenWidth * button.size
-    val sizePx = screenWidthPx * button.size
+    val isRect = button.shape == ButtonShape.RECTANGLE
+    val scaleX = if (isRect) button.widthScale.coerceIn(MIN_BUTTON_AXIS_SCALE, MAX_BUTTON_AXIS_SCALE) else 1f
+    val scaleY = if (isRect) button.heightScale.coerceIn(MIN_BUTTON_AXIS_SCALE, MAX_BUTTON_AXIS_SCALE) else 1f
 
-    val halfNormX = if (screenWidthPx > 0f) (sizePx / 2f / screenWidthPx).coerceAtMost(0.5f) else 0f
-    val halfNormY = if (screenHeightPx > 0f) (sizePx / 2f / screenHeightPx).coerceAtMost(0.5f) else 0f
+    val baseSizeDp = screenWidth * button.size
+    val baseSizePx = screenWidthPx * button.size
+    val widthDp = baseSizeDp * scaleX
+    val heightDp = baseSizeDp * scaleY
+    val widthPx = baseSizePx * scaleX
+    val heightPx = baseSizePx * scaleY
+
+    val halfNormX = if (screenWidthPx > 0f) (widthPx / 2f / screenWidthPx).coerceAtMost(0.5f) else 0f
+    val halfNormY = if (screenHeightPx > 0f) (heightPx / 2f / screenHeightPx).coerceAtMost(0.5f) else 0f
     val renderX = localX.coerceIn(halfNormX, 1f - halfNormX)
     val renderY = localY.coerceIn(halfNormY, 1f - halfNormY)
 
-    val xPx = screenWidthPx * renderX - sizePx / 2f
-    val yPx = screenHeightPx * renderY - sizePx / 2f
+    val xPx = screenWidthPx * renderX - widthPx / 2f
+    val yPx = screenHeightPx * renderY - heightPx / 2f
 
-    buttonBounds[button] = Rect(
+    val newBounds = Rect(
         xPx,
         yPx,
-        xPx + sizePx,
-        yPx + sizePx
+        xPx + widthPx,
+        yPx + heightPx
     )
+    SideEffect {
+        buttonBounds.keys.removeAll { it.id == button.id && it != button }
+        buttonBounds[button] = newBounds
+    }
 
+    val buttonShape = if (isRect) WireShape else CircleShape
     val hudColors = WireTheme.colors
     val strokeColor = when {
         !button.enabled -> Color.White.copy(alpha = 0.2f)
@@ -689,10 +711,10 @@ fun GamepadButton(
     Box(
         modifier = modifier
             .offset(
-                x = screenWidth * renderX - sizeDp / 2,
-                y = screenHeight * renderY - sizeDp / 2
+                x = screenWidth * renderX - widthDp / 2,
+                y = screenHeight * renderY - heightDp / 2
             )
-            .size(sizeDp)
+            .size(width = widthDp, height = heightDp)
             .graphicsLayer {
                 alpha = button.opacity
             }
@@ -701,7 +723,7 @@ fun GamepadButton(
                     Modifier.cornerBrackets(color = hudColors.accent, length = 7.dp, strokeWidth = 1.5.dp)
                 } else Modifier
             )
-            .background(fillColor, CircleShape)
+            .background(fillColor, buttonShape)
             .border(
                 width = when {
                     isSelected -> 2.dp
@@ -710,7 +732,7 @@ fun GamepadButton(
                     else -> 1.5.dp
                 },
                 color = strokeColor,
-                shape = CircleShape
+                shape = buttonShape
             )
             .visible(if (!isEditMode) button.enabled else true)
             .pointerInput(isEditMode) {
@@ -752,15 +774,26 @@ fun GamepadButton(
             },
         contentAlignment = Alignment.Center
     ) {
-        // Subtle inner hairline ring for hardware-instrument depth
+        // Subtle inner hairline frame for hardware-instrument depth
         Box(
-            modifier = Modifier
-                .fillMaxSize(0.84f)
-                .border(
-                    width = 0.5.dp,
-                    color = strokeColor.copy(alpha = if (isPressed) 0.6f else 0.25f),
-                    shape = CircleShape,
-                )
+            modifier = if (isRect) {
+                Modifier
+                    .fillMaxSize()
+                    .padding(4.dp)
+                    .border(
+                        width = 0.5.dp,
+                        color = strokeColor.copy(alpha = if (isPressed) 0.6f else 0.25f),
+                        shape = WireShape,
+                    )
+            } else {
+                Modifier
+                    .fillMaxSize(0.84f)
+                    .border(
+                        width = 0.5.dp,
+                        color = strokeColor.copy(alpha = if (isPressed) 0.6f else 0.25f),
+                        shape = CircleShape,
+                    )
+            }
         )
         Box(
             modifier = Modifier.graphicsLayer {
@@ -769,7 +802,7 @@ fun GamepadButton(
         ) {
             val customLabel = button.label
             if (!customLabel.isNullOrBlank()) {
-                CustomGamepadButtonLabel(customLabel, sizeDp, labelColor)
+                CustomGamepadButtonLabel(customLabel, widthDp, labelColor)
             } else {
                 GamepadButtonLabel(button.key.name, labelColor)
             }
@@ -1270,6 +1303,7 @@ fun EditPanel(
     onUpdate: (ControllerElement) -> Unit,
     onUpdateAll: (size: Float?, opacity: Float?, enabled: Boolean?) -> Unit,
     onReset: () -> Unit,
+    maxPanelHeight: Dp = 320.dp,
     modifier: Modifier = Modifier
 ) {
     val hudColors = WireTheme.colors
@@ -1287,6 +1321,7 @@ fun EditPanel(
     val currentSize = referenceElement?.size ?: 0.15f
     val currentOpacity = referenceElement?.opacity ?: 0.5f
     val currentEnabled = referenceElement?.enabled ?: true
+    val isRectButton = element is ButtonElement && element.shape == ButtonShape.RECTANGLE
 
     Box(
         modifier = modifier
@@ -1296,7 +1331,7 @@ fun EditPanel(
                     offsetY.roundToInt()
                 )
             }
-            .width(268.dp)
+            .width(272.dp)
             .background(Color(0xF5000000), WireShape)
             .border(1.dp, hudColors.lineStrong, WireShape)
             .cornerBrackets(color = hudColors.accent, length = 8.dp, strokeWidth = 1.5.dp)
@@ -1363,43 +1398,134 @@ fun EditPanel(
             WireDivider(color = hudColors.line)
 
             Column(
-                modifier = Modifier.padding(14.dp),
+                modifier = Modifier
+                    .heightIn(max = (maxPanelHeight - 52.dp).coerceAtLeast(160.dp))
+                    .verticalScroll(rememberScrollState())
+                    .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
+                if (element is ButtonElement) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         WireText(
-                            text = "SIZE",
+                            text = "SHAPE",
                             style = WireTheme.type.labelSmall,
                             color = hudColors.textSecondary,
                         )
-                        WireText(
-                            text = "${(currentSize * 100).roundToInt()}%",
-                            style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = hudColors.accent,
+                        WireSegmentedControl(
+                            options = listOf("Circle", "Rect"),
+                            selectedIndex = if (element.shape == ButtonShape.RECTANGLE) 1 else 0,
+                            onSelect = { idx ->
+                                val newShape = if (idx == 1) ButtonShape.RECTANGLE else ButtonShape.CIRCLE
+                                onUpdate(element.copy(shape = newShape))
+                            },
                         )
                     }
-                    WireSlider(
-                        value = currentSize,
-                        onValueChange = { value ->
-                            if (isAllSelected) {
-                                onUpdateAll(value, null, null)
-                            } else {
-                                element.let {
-                                    when (it) {
-                                        is ButtonElement -> onUpdate(it.copy(size = value))
-                                        is AnalogStickElement -> onUpdate(it.copy(size = value))
-                                        is DpadElement -> onUpdate(it.copy(size = value))
+                }
+
+                if (isRectButton && element is ButtonElement) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            WireText(
+                                text = "SCALE X (WIDTH)",
+                                style = WireTheme.type.labelSmall,
+                                color = hudColors.textSecondary,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (element.widthScale != 1.0f || element.heightScale != 1.0f) {
+                                    WireText(
+                                        text = "[1:1]",
+                                        style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = hudColors.textSecondary,
+                                        modifier = Modifier.wireClickable {
+                                            onUpdate(element.copy(widthScale = 1.0f, heightScale = 1.0f))
+                                        },
+                                    )
+                                }
+                                WireText(
+                                    text = String.format("%.2f×", element.widthScale),
+                                    style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = hudColors.accent,
+                                )
+                            }
+                        }
+                        WireSlider(
+                            value = element.widthScale.coerceIn(MIN_BUTTON_AXIS_SCALE, MAX_BUTTON_AXIS_SCALE),
+                            onValueChange = { value ->
+                                onUpdate(element.copy(widthScale = value))
+                            },
+                            valueRange = MIN_BUTTON_AXIS_SCALE..MAX_BUTTON_AXIS_SCALE,
+                            accentColor = hudColors.accent,
+                        )
+                    }
+
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            WireText(
+                                text = "SCALE Y (HEIGHT)",
+                                style = WireTheme.type.labelSmall,
+                                color = hudColors.textSecondary,
+                            )
+                            WireText(
+                                text = String.format("%.2f×", element.heightScale),
+                                style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = hudColors.accent,
+                            )
+                        }
+                        WireSlider(
+                            value = element.heightScale.coerceIn(MIN_BUTTON_AXIS_SCALE, MAX_BUTTON_AXIS_SCALE),
+                            onValueChange = { value ->
+                                onUpdate(element.copy(heightScale = value))
+                            },
+                            valueRange = MIN_BUTTON_AXIS_SCALE..MAX_BUTTON_AXIS_SCALE,
+                            accentColor = hudColors.accent,
+                        )
+                    }
+                } else {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            WireText(
+                                text = "SIZE",
+                                style = WireTheme.type.labelSmall,
+                                color = hudColors.textSecondary,
+                            )
+                            WireText(
+                                text = "${(currentSize * 100).roundToInt()}%",
+                                style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = hudColors.accent,
+                            )
+                        }
+                        WireSlider(
+                            value = currentSize,
+                            onValueChange = { value ->
+                                if (isAllSelected) {
+                                    onUpdateAll(value, null, null)
+                                } else {
+                                    element.let {
+                                        when (it) {
+                                            is ButtonElement -> onUpdate(it.copy(size = value))
+                                            is AnalogStickElement -> onUpdate(it.copy(size = value))
+                                            is DpadElement -> onUpdate(it.copy(size = value))
+                                        }
                                     }
                                 }
-                            }
-                        },
-                        valueRange = 0.05f..0.3f,
-                        accentColor = hudColors.accent,
-                    )
+                            },
+                            valueRange = 0.05f..0.3f,
+                            accentColor = hudColors.accent,
+                        )
+                    }
                 }
 
                 Column {

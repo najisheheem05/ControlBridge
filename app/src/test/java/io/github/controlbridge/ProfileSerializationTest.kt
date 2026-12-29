@@ -137,4 +137,29 @@ class ProfileSerializationTest {
         assertNotNull(dpadUpMapping)
         assertEquals(MappingAction.ButtonPress(GamepadKey.DPAD_UP), dpadUpMapping!!.action)
     }
+
+    @Test
+    fun testRectangularButtonShapeSerializationAndDefaults() {
+        val base = ProfileStorage.createDefaultProfile("RectTest")
+        val layout = base.layout.copy(
+            elements = base.layout.elements.map { el ->
+                if (el is ButtonElement && el.id == "btn_rt") {
+                    el.copy(shape = ButtonShape.RECTANGLE, widthScale = 2.2f, heightScale = 0.7f)
+                } else el
+            }
+        )
+        val decoded = json.decodeFromString<Profile>(json.encodeToString(base.copy(layout = layout)))
+        val rt = decoded.layout.elements.first { it.id == "btn_rt" } as ButtonElement
+        assertEquals(ButtonShape.RECTANGLE, rt.shape)
+        assertEquals(2.2f, rt.widthScale, 0.001f)
+        assertEquals(0.7f, rt.heightScale, 0.001f)
+
+        // Legacy button JSON missing shape/widthScale/heightScale defaults cleanly
+        val legacy = json.decodeFromString<ControllerElement>(
+            """{"type":"button","id":"btn_a","x":0.5,"y":0.5,"size":0.1,"opacity":1.0,"key":"A"}"""
+        ) as ButtonElement
+        assertEquals(ButtonShape.CIRCLE, legacy.shape)
+        assertEquals(1.0f, legacy.widthScale, 0.001f)
+        assertEquals(1.0f, legacy.heightScale, 0.001f)
+    }
 }
