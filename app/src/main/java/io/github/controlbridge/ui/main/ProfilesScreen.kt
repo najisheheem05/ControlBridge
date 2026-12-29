@@ -753,7 +753,7 @@ private fun ProfileCard(
                     )
                     if (profile.gyro.enabled) {
                         WireChip(
-                            text = "GYRO",
+                            text = if (profile.gyro.lockY) "GYRO · X" else "GYRO",
                             color = colors.accent,
                             filled = true,
                         )

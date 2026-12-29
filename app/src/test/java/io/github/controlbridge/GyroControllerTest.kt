@@ -161,4 +161,33 @@ class GyroControllerTest {
         val out = processor.processAngularVelocity(-2.0f, 0f, 0f, Surface.ROTATION_90)
         assertTrue("Expected positive X for turning right, got ${out.x}", out.x > 0.1f)
     }
+
+    @Test
+    fun switchingFromNormalToXOnlyClearsYAxis() {
+        val processor = GyroProcessor(
+            GyroConfig(
+                enabled = true,
+                axisMode = GyroAxisMode.TILT_STEERING,
+                maxTiltDegrees = 30f,
+                deadzone = 0f,
+                lockY = false,
+            )
+        )
+        processor.processGravityOrAccel(0f, 0f, 9.81f, Surface.ROTATION_90, lowPass = false)
+        val normal = processor.processGravityOrAccel(4.9f, -4.9f, 7.0f, Surface.ROTATION_90, lowPass = false)
+        assertTrue("Expected non-zero Y in normal mode, got ${normal.y}", normal.y != 0f)
+
+        processor.updateConfig(
+            GyroConfig(
+                enabled = true,
+                axisMode = GyroAxisMode.TILT_STEERING,
+                maxTiltDegrees = 30f,
+                deadzone = 0f,
+                lockY = true,
+            )
+        )
+        val xOnly = processor.processGravityOrAccel(4.9f, -4.9f, 7.0f, Surface.ROTATION_90, lowPass = false)
+        assertTrue("Expected non-zero X in X-only mode, got ${xOnly.x}", xOnly.x > 0f)
+        assertEquals(0f, xOnly.y, 0.0001f)
+    }
 }

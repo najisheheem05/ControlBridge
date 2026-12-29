@@ -107,6 +107,26 @@ fun GyroSettingsSheet(
         )
 
         Spacer(Modifier.height(14.dp))
+        WireSectionHeader(text = "Movement Mode")
+        WireSegmentedControl(
+            options = listOf("Normal (X+Y)", "X Only (No Y)"),
+            selectedIndex = if (gyro.lockY) 1 else 0,
+            onSelect = { idx ->
+                gyro = gyro.copy(lockY = idx == 1)
+            }
+        )
+        Spacer(Modifier.height(4.dp))
+        WireText(
+            text = if (gyro.lockY) {
+                "Movement on X direction only — no movement on Y direction."
+            } else {
+                "Normal mode — full movement on both X and Y directions."
+            },
+            style = WireTheme.type.bodySmall,
+            color = colors.textSecondary,
+        )
+
+        Spacer(Modifier.height(14.dp))
         WireSectionHeader(text = "Tuning")
 
         // Sensitivity
@@ -147,10 +167,10 @@ fun GyroSettingsSheet(
                 .border(1.dp, colors.line, WireShape),
         ) {
             InlineGyroSwitch("Invert X Axis", gyro.invertX) { gyro = gyro.copy(invertX = it) }
-            WireDivider(color = colors.lineSubtle)
-            InlineGyroSwitch("Invert Y Axis", gyro.invertY) { gyro = gyro.copy(invertY = it) }
-            WireDivider(color = colors.lineSubtle)
-            InlineGyroSwitch("Lock Y Axis (Steering Only)", gyro.lockY) { gyro = gyro.copy(lockY = it) }
+            if (!gyro.lockY) {
+                WireDivider(color = colors.lineSubtle)
+                InlineGyroSwitch("Invert Y Axis", gyro.invertY) { gyro = gyro.copy(invertY = it) }
+            }
         }
 
         Spacer(Modifier.height(20.dp))

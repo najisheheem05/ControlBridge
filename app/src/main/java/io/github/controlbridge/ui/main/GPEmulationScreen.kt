@@ -453,6 +453,7 @@ fun GPEmulationScreen(
             if (!isEditMode && currentProfile.gyro.enabled) {
                 GyroHudBadge(
                     target = currentProfile.gyro.target,
+                    lockY = currentProfile.gyro.lockY,
                     axis = gyroAxis,
                     sensorAvailable = gyroSensorAvailable,
                     onRecenter = {
@@ -1599,6 +1600,7 @@ private fun LatencyIndicator(viewModel: GPEmulationViewModel, modifier: Modifier
 @Composable
 private fun GyroHudBadge(
     target: GyroTarget,
+    lockY: Boolean,
     axis: Offset,
     sensorAvailable: Boolean,
     onRecenter: () -> Unit,
@@ -1607,6 +1609,7 @@ private fun GyroHudBadge(
     val hudColors = WireTheme.colors
     val borderColor = if (sensorAvailable) hudColors.line else hudColors.danger
     val targetLabel = if (target == GyroTarget.LEFT_STICK) "L" else "R"
+    val modeSuffix = if (lockY) " · X" else ""
 
     Row(
         modifier = modifier
@@ -1624,7 +1627,7 @@ private fun GyroHudBadge(
                 color = hudColors.danger,
             )
         } else {
-            // Live mini tilt crosshair
+            // Live mini tilt crosshair (horizontal-only rail in X-only mode)
             Canvas(
                 modifier = Modifier
                     .size(18.dp)
@@ -1634,28 +1637,31 @@ private fun GyroHudBadge(
                 val cy = size.height / 2f
                 val maxTravel = size.minDimension / 2f - 2.5.dp.toPx()
                 drawLine(
-                    color = hudColors.lineSubtle,
+                    color = if (lockY) hudColors.line else hudColors.lineSubtle,
                     start = Offset(0f, cy),
                     end = Offset(size.width, cy),
-                    strokeWidth = 0.75.dp.toPx(),
+                    strokeWidth = if (lockY) 1.dp.toPx() else 0.75.dp.toPx(),
                 )
-                drawLine(
-                    color = hudColors.lineSubtle,
-                    start = Offset(cx, 0f),
-                    end = Offset(cx, size.height),
-                    strokeWidth = 0.75.dp.toPx(),
-                )
+                if (!lockY) {
+                    drawLine(
+                        color = hudColors.lineSubtle,
+                        start = Offset(cx, 0f),
+                        end = Offset(cx, size.height),
+                        strokeWidth = 0.75.dp.toPx(),
+                    )
+                }
+                val dotY = if (lockY) cy else cy - axis.y.coerceIn(-1f, 1f) * maxTravel
                 drawCircle(
                     color = hudColors.accent,
                     radius = 2.dp.toPx(),
                     center = Offset(
                         cx + axis.x.coerceIn(-1f, 1f) * maxTravel,
-                        cy - axis.y.coerceIn(-1f, 1f) * maxTravel,
+                        dotY,
                     ),
                 )
             }
             WireText(
-                text = "GYRO $targetLabel",
+                text = "GYRO $targetLabel$modeSuffix",
                 style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = hudColors.textPrimary,
             )

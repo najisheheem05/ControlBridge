@@ -37,6 +37,8 @@ class GyroProcessor(private var config: GyroConfig) {
             recenter()
             smoothedX = 0f
             smoothedY = 0f
+        } else if (newConfig.lockY && !config.lockY) {
+            smoothedY = 0f
         }
         config = newConfig
     }
