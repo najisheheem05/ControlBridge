@@ -6,177 +6,200 @@
  * This program is distributed without any warranty. See the GNU General Public License for more details.
  */
 
-
 package io.github.controlbridge
 
 import android.app.Activity
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowInsetsControllerCompat
 import io.github.controlbridge.theme.ControlBridgeTypography
+import io.github.controlbridge.theme.WireTypography
 import io.github.controlbridge.utils.settings.GlobalConfig
 
-object colors {
-    val primaryLight = Color(0xFF3F5F90)
-    val onPrimaryLight = Color(0xFFFFFFFF)
-    val primaryContainerLight = Color(0xFFD6E3FF)
-    val onPrimaryContainerLight = Color(0xFF254777)
-    val secondaryLight = Color(0xFF555F71)
-    val onSecondaryLight = Color(0xFFFFFFFF)
-    val secondaryContainerLight = Color(0xFFD9E3F8)
-    val onSecondaryContainerLight = Color(0xFF3E4758)
-    val tertiaryLight = Color(0xFF6F5675)
-    val onTertiaryLight = Color(0xFFFFFFFF)
-    val tertiaryContainerLight = Color(0xFFF9D8FE)
-    val onTertiaryContainerLight = Color(0xFF563E5C)
-    val errorLight = Color(0xFFBA1A1A)
-    val onErrorLight = Color(0xFFFFFFFF)
-    val errorContainerLight = Color(0xFFFFDAD6)
-    val onErrorContainerLight = Color(0xFF93000A)
-    val backgroundLight = Color(0xFFF9F9FF)
-    val onBackgroundLight = Color(0xFF191C20)
-    val surfaceLight = Color(0xFFF9F9FF)
-    val onSurfaceLight = Color(0xFF191C20)
-    val surfaceVariantLight = Color(0xFFE0E2EC)
-    val onSurfaceVariantLight = Color(0xFF43474E)
-    val outlineLight = Color(0xFF74777F)
-    val outlineVariantLight = Color(0xFFC4C6CF)
-    val scrimLight = Color(0xFF000000)
-    val inverseSurfaceLight = Color(0xFF2E3035)
-    val inverseOnSurfaceLight = Color(0xFFF0F0F7)
-    val inversePrimaryLight = Color(0xFFA8C8FF)
-    val surfaceDimLight = Color(0xFFD9D9E0)
-    val surfaceBrightLight = Color(0xFFF9F9FF)
-    val surfaceContainerLowestLight = Color(0xFFFFFFFF)
-    val surfaceContainerLowLight = Color(0xFFF3F3FA)
-    val surfaceContainerLight = Color(0xFFEDEDF4)
-    val surfaceContainerHighLight = Color(0xFFE7E8EE)
-    val surfaceContainerHighestLight = Color(0xFFE2E2E9)
+/**
+ * Curated switchable neon accents designed for pure OLED black wireframe UI.
+ * Each preset also provides a high-contrast light-mode ink variant.
+ */
+enum class NeonAccent(
+    val id: String,
+    val displayName: String,
+    val hexLabel: String,
+    val darkColor: Color,
+    val lightColor: Color,
+    val onDarkColor: Color = Color(0xFF000000),
+    val onLightColor: Color = Color(0xFFFFFFFF),
+) {
+    WHITE(
+        id = "pure_white",
+        displayName = "Pure White",
+        hexLabel = "#FFFFFF",
+        darkColor = Color(0xFFFFFFFF),
+        lightColor = Color(0xFF000000),
+    ),
+    CYAN(
+        id = "neon_cyan",
+        displayName = "Neon Cyan",
+        hexLabel = "#00F0FF",
+        darkColor = Color(0xFF00F0FF),
+        lightColor = Color(0xFF006E7A),
+    ),
+    GREEN(
+        id = "neon_green",
+        displayName = "Matrix Green",
+        hexLabel = "#00FF88",
+        darkColor = Color(0xFF00FF88),
+        lightColor = Color(0xFF007542),
+    ),
+    AMBER(
+        id = "neon_amber",
+        displayName = "Signal Amber",
+        hexLabel = "#FFB800",
+        darkColor = Color(0xFFFFB800),
+        lightColor = Color(0xFF9E6400),
+    ),
+    MAGENTA(
+        id = "neon_magenta",
+        displayName = "Laser Magenta",
+        hexLabel = "#FF2ED1",
+        darkColor = Color(0xFFFF2ED1),
+        lightColor = Color(0xFF9C007B),
+    ),
+    LIME(
+        id = "neon_lime",
+        displayName = "Acid Lime",
+        hexLabel = "#B8FF00",
+        darkColor = Color(0xFFB8FF00),
+        lightColor = Color(0xFF4A6B00),
+    ),
+    BLUE(
+        id = "neon_blue",
+        displayName = "Electric Blue",
+        hexLabel = "#4D8BFF",
+        darkColor = Color(0xFF4D8BFF),
+        lightColor = Color(0xFF1442B8),
+    ),
+    CORAL(
+        id = "neon_coral",
+        displayName = "Pulse Red",
+        hexLabel = "#FF3B5C",
+        darkColor = Color(0xFFFF3B5C),
+        lightColor = Color(0xFFB80F30),
+    );
 
-    val primaryDark = Color(0xFFA8C8FF)
-    val onPrimaryDark = Color(0xFF06305F)
-    val primaryContainerDark = Color(0xFF254777)
-    val onPrimaryContainerDark = Color(0xFFD6E3FF)
-    val secondaryDark = Color(0xFFBDC7DC)
-    val onSecondaryDark = Color(0xFF273141)
-    val secondaryContainerDark = Color(0xFF3E4758)
-    val onSecondaryContainerDark = Color(0xFFD9E3F8)
-    val tertiaryDark = Color(0xFFDCBCE1)
-    val onTertiaryDark = Color(0xFF3E2845)
-    val tertiaryContainerDark = Color(0xFF563E5C)
-    val onTertiaryContainerDark = Color(0xFFF9D8FE)
-    val errorDark = Color(0xFFFFB4AB)
-    val onErrorDark = Color(0xFF690005)
-    val errorContainerDark = Color(0xFF93000A)
-    val onErrorContainerDark = Color(0xFFFFDAD6)
-    val backgroundDark = Color(0xFF111318)
-    val onBackgroundDark = Color(0xFFE2E2E9)
-    val surfaceDark = Color(0xFF111318)
-    val onSurfaceDark = Color(0xFFE2E2E9)
-    val surfaceVariantDark = Color(0xFF43474E)
-    val onSurfaceVariantDark = Color(0xFFC4C6CF)
-    val outlineDark = Color(0xFF8E9099)
-    val outlineVariantDark = Color(0xFF43474E)
-    val scrimDark = Color(0xFF000000)
-    val inverseSurfaceDark = Color(0xFFE2E2E9)
-    val inverseOnSurfaceDark = Color(0xFF2E3035)
-    val inversePrimaryDark = Color(0xFF3F5F90)
-    val surfaceDimDark = Color(0xFF111318)
-    val surfaceBrightDark = Color(0xFF37393E)
-    val surfaceContainerLowestDark = Color(0xFF0C0E13)
-    val surfaceContainerLowDark = Color(0xFF191C20)
-    val surfaceContainerDark = Color(0xFF1D2024)
-    val surfaceContainerHighDark = Color(0xFF282A2F)
-    val surfaceContainerHighestDark = Color(0xFF33353A)
+    companion object {
+        fun fromId(id: String): NeonAccent = entries.firstOrNull { it.id == id } ?: CYAN
+    }
 }
 
-private val lightScheme = lightColorScheme(
-    primary = colors.primaryLight,
-    onPrimary = colors.onPrimaryLight,
-    primaryContainer = colors.primaryContainerLight,
-    onPrimaryContainer = colors.onPrimaryContainerLight,
-    secondary = colors.secondaryLight,
-    onSecondary = colors.onSecondaryLight,
-    secondaryContainer = colors.secondaryContainerLight,
-    onSecondaryContainer = colors.onSecondaryContainerLight,
-    tertiary = colors.tertiaryLight,
-    onTertiary = colors.onTertiaryLight,
-    tertiaryContainer = colors.tertiaryContainerLight,
-    onTertiaryContainer = colors.onTertiaryContainerLight,
-    error = colors.errorLight,
-    onError = colors.onErrorLight,
-    errorContainer = colors.errorContainerLight,
-    onErrorContainer = colors.onErrorContainerLight,
-    background = colors.backgroundLight,
-    onBackground = colors.onBackgroundLight,
-    surface = colors.surfaceLight,
-    onSurface = colors.onSurfaceLight,
-    surfaceVariant = colors.surfaceVariantLight,
-    onSurfaceVariant = colors.onSurfaceVariantLight,
-    outline = colors.outlineLight,
-    outlineVariant = colors.outlineVariantLight,
-    scrim = colors.scrimLight,
-    inverseSurface = colors.inverseSurfaceLight,
-    inverseOnSurface = colors.inverseOnSurfaceLight,
-    inversePrimary = colors.inversePrimaryLight,
-    surfaceDim = colors.surfaceDimLight,
-    surfaceBright = colors.surfaceBrightLight,
-    surfaceContainerLowest = colors.surfaceContainerLowestLight,
-    surfaceContainerLow = colors.surfaceContainerLowLight,
-    surfaceContainer = colors.surfaceContainerLight,
-    surfaceContainerHigh = colors.surfaceContainerHighLight,
-    surfaceContainerHighest = colors.surfaceContainerHighestLight,
+@Immutable
+data class WireColors(
+    val isDark: Boolean,
+    val accentPreset: NeonAccent,
+    val fullNeon: Boolean,
+    val background: Color,
+    val surface: Color,
+    val surfaceElevated: Color,
+    val scrim: Color,
+    val line: Color,
+    val lineSubtle: Color,
+    val lineStrong: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textMuted: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val accentDim: Color,
+    val accentGlow: Color,
+    val danger: Color,
+    val success: Color,
 )
 
-private val darkScheme = darkColorScheme(
-    primary = colors.primaryDark,
-    onPrimary = colors.onPrimaryDark,
-    primaryContainer = colors.primaryContainerDark,
-    onPrimaryContainer = colors.onPrimaryContainerDark,
-    secondary = colors.secondaryDark,
-    onSecondary = colors.onSecondaryDark,
-    secondaryContainer = colors.secondaryContainerDark,
-    onSecondaryContainer = colors.onSecondaryContainerDark,
-    tertiary = colors.tertiaryDark,
-    onTertiary = colors.onTertiaryDark,
-    tertiaryContainer = colors.tertiaryContainerDark,
-    onTertiaryContainer = colors.onTertiaryContainerDark,
-    error = colors.errorDark,
-    onError = colors.onErrorDark,
-    errorContainer = colors.errorContainerDark,
-    onErrorContainer = colors.onErrorContainerDark,
-    background = colors.backgroundDark,
-    onBackground = colors.onBackgroundDark,
-    surface = colors.surfaceDark,
-    onSurface = colors.onSurfaceDark,
-    surfaceVariant = colors.surfaceVariantDark,
-    onSurfaceVariant = colors.onSurfaceVariantDark,
-    outline = colors.outlineDark,
-    outlineVariant = colors.outlineVariantDark,
-    scrim = colors.scrimDark,
-    inverseSurface = colors.inverseSurfaceDark,
-    inverseOnSurface = colors.inverseOnSurfaceDark,
-    inversePrimary = colors.inversePrimaryDark,
-    surfaceDim = colors.surfaceDimDark,
-    surfaceBright = colors.surfaceBrightDark,
-    surfaceContainerLowest = colors.surfaceContainerLowestDark,
-    surfaceContainerLow = colors.surfaceContainerLowDark,
-    surfaceContainer = colors.surfaceContainerDark,
-    surfaceContainerHigh = colors.surfaceContainerHighDark,
-    surfaceContainerHighest = colors.surfaceContainerHighestDark,
-)
+fun buildWireColors(
+    darkTheme: Boolean,
+    accentPreset: NeonAccent,
+    fullNeon: Boolean,
+): WireColors {
+    val isMono = accentPreset == NeonAccent.WHITE
+    return if (darkTheme) {
+        val accent = accentPreset.darkColor
+        val useFullNeon = fullNeon && !isMono
+        WireColors(
+            isDark = true,
+            accentPreset = accentPreset,
+            fullNeon = fullNeon,
+            background = Color(0xFF000000),
+            surface = Color(0xFF000000),
+            surfaceElevated = Color(0xFF060606),
+            scrim = Color(0xCC000000),
+            line = if (useFullNeon) accent.copy(alpha = 0.34f) else Color(0xFF323232),
+            lineSubtle = if (useFullNeon) accent.copy(alpha = 0.16f) else Color(0xFF1A1A1A),
+            lineStrong = if (useFullNeon) accent else Color(0xFFFFFFFF),
+            textPrimary = if (useFullNeon) accent else Color(0xFFFFFFFF),
+            textSecondary = if (useFullNeon) accent.copy(alpha = 0.68f) else Color(0xFF9A9A9A),
+            textMuted = if (useFullNeon) accent.copy(alpha = 0.40f) else Color(0xFF5A5A5A),
+            accent = accent,
+            onAccent = Color(0xFF000000),
+            accentDim = accent.copy(alpha = 0.14f),
+            accentGlow = accent.copy(alpha = 0.45f),
+            danger = Color(0xFFFF2E5B),
+            success = if (accentPreset == NeonAccent.GREEN) accent else Color(0xFF00FF9C),
+        )
+    } else {
+        val accent = accentPreset.lightColor
+        val useFullNeon = fullNeon && !isMono
+        WireColors(
+            isDark = false,
+            accentPreset = accentPreset,
+            fullNeon = fullNeon,
+            background = Color(0xFFFFFFFF),
+            surface = Color(0xFFFFFFFF),
+            surfaceElevated = Color(0xFFF6F6F6),
+            scrim = Color(0xAAFFFFFF),
+            line = if (useFullNeon) accent.copy(alpha = 0.32f) else Color(0xFFD0D0D0),
+            lineSubtle = if (useFullNeon) accent.copy(alpha = 0.15f) else Color(0xFFE8E8E8),
+            lineStrong = if (useFullNeon) accent else Color(0xFF000000),
+            textPrimary = if (useFullNeon) accent else Color(0xFF000000),
+            textSecondary = if (useFullNeon) accent.copy(alpha = 0.72f) else Color(0xFF555555),
+            textMuted = if (useFullNeon) accent.copy(alpha = 0.44f) else Color(0xFF949494),
+            accent = accent,
+            onAccent = Color(0xFFFFFFFF),
+            accentDim = accent.copy(alpha = 0.10f),
+            accentGlow = accent.copy(alpha = 0.35f),
+            danger = Color(0xFFC70A35),
+            success = if (accentPreset == NeonAccent.GREEN) accent else Color(0xFF007A48),
+        )
+    }
+}
 
+val LocalWireColors = staticCompositionLocalOf {
+    buildWireColors(darkTheme = true, accentPreset = NeonAccent.CYAN, fullNeon = false)
+}
+
+val LocalWireTypography = staticCompositionLocalOf {
+    ControlBridgeTypography
+}
+
+object WireTheme {
+    val colors: WireColors
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalWireColors.current
+
+    val type: WireTypography
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalWireTypography.current
+}
 
 @Composable
 fun ControlBridgeTheme(
@@ -185,14 +208,20 @@ fun ControlBridgeTheme(
     val view = LocalView.current
     val activity = view.context as? Activity
 
-    val themeMode by GlobalConfig.themeMode.collectAsState(initial = 0)
-    val useDynamicColors: Boolean = themeMode == 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val darkTheme: Boolean = isSystemInDarkTheme() && themeMode != 1
+    val themeMode by GlobalConfig.themeMode.collectAsState(initial = GlobalConfig.THEME_MODE.int)
+    val neonAccentId by GlobalConfig.neonAccentFlow.collectAsState(initial = GlobalConfig.NEON_ACCENT.string)
+    val fullNeonMode by GlobalConfig.fullNeonModeFlow.collectAsState(initial = GlobalConfig.FULL_NEON_MODE.boolean)
 
-    val colors = if (darkTheme) {
-        if (useDynamicColors) dynamicDarkColorScheme(view.context) else darkScheme
-    } else {
-        if (useDynamicColors) dynamicLightColorScheme(view.context) else lightScheme
+    val systemDark = isSystemInDarkTheme()
+    val darkTheme = when (themeMode) {
+        1 -> false // Light
+        2 -> true  // Dark (Pure Black)
+        else -> systemDark // System (still zero Material You)
+    }
+
+    val accentPreset = remember(neonAccentId) { NeonAccent.fromId(neonAccentId) }
+    val wireColors = remember(darkTheme, accentPreset, fullNeonMode) {
+        buildWireColors(darkTheme = darkTheme, accentPreset = accentPreset, fullNeon = fullNeonMode)
     }
 
     SideEffect {
@@ -206,9 +235,9 @@ fun ControlBridgeTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colors,
-        typography = ControlBridgeTypography,
+    CompositionLocalProvider(
+        LocalWireColors provides wireColors,
+        LocalWireTypography provides ControlBridgeTypography,
         content = content,
     )
 }

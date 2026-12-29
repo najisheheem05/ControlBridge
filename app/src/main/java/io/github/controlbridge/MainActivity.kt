@@ -15,28 +15,29 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.core.content.IntentCompat
-import androidx.lifecycle.lifecycleScope
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
+import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -51,6 +52,8 @@ import io.github.controlbridge.profile.PresetCodec
 import io.github.controlbridge.profile.PresetIO
 import io.github.controlbridge.profile.PresetImportBus
 import io.github.controlbridge.profile.ProfileStorage
+import io.github.controlbridge.ui.components.WireBottomBar
+import io.github.controlbridge.ui.components.WireNavItem
 import io.github.controlbridge.ui.main.AboutScreen
 import io.github.controlbridge.ui.main.GPEmulationScreen
 import io.github.controlbridge.ui.main.ProfilesScreen
@@ -145,6 +148,12 @@ fun ControlBridgeApp(viewmodel: GPEmulationViewModel) {
         AppDestinations.entries.find { it.name == currentRoute } ?: AppDestinations.HOME
     }
 
+    val navItems = remember {
+        AppDestinations.entries.map {
+            WireNavItem(id = it.name, label = it.label, icon = it.icon)
+        }
+    }
+
     LaunchedEffect(navController) {
         navController.addOnDestinationChangedListener { controller, destination, arguments ->
             Log.d("NAV_DEBUG", "----- Destination Changed -----")
@@ -187,31 +196,36 @@ fun ControlBridgeApp(viewmodel: GPEmulationViewModel) {
 
     AlertDialogHost()
 
-    NavigationSuiteScaffold(
-        layoutType = if (showBottomBar) NavigationSuiteType.NavigationBar else NavigationSuiteType.None,
-        navigationSuiteItems = {
-            AppDestinations.entries.forEach {
-                item(
-                    icon = { Icon(painterResource(it.icon), contentDescription = it.label) },
-                    label = { Text(it.label) },
-                    selected = it == selectedDestination,
-                    alwaysShowLabel = false,
-                    onClick = {
-                        if (currentRoute != it.name) {
-                            navController.navigate(it.name) {
-                                popUpTo(AppDestinations.HOME.name) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(WireTheme.colors.background)
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            HomeNavGraph(navController, viewmodel)
+        }
+
+        if (showBottomBar) {
+            WireBottomBar(
+                items = navItems,
+                selectedId = selectedDestination.name,
+                onSelect = { targetRoute ->
+                    if (currentRoute != targetRoute) {
+                        navController.navigate(targetRoute) {
+                            popUpTo(AppDestinations.HOME.name) {
+                                saveState = true
                             }
+                            launchSingleTop = true
+                            restoreState = true
                         }
                     }
-                )
-            }
+                }
+            )
         }
-    ) {
-        HomeNavGraph(navController, viewmodel)
     }
 }
 
@@ -220,24 +234,25 @@ fun HomeNavGraph(navController: NavHostController, viewModel: GPEmulationViewMod
     val context = LocalContext.current
 
     val animSpec = tween<IntOffset>(
-        durationMillis = 300,
+        durationMillis = 200,
         easing = FastOutSlowInEasing
     )
+    val fadeSpec = tween<Float>(durationMillis = 160)
 
     NavHost(
         navController = navController,
         startDestination = if (GlobalConfig.INITIAL_SETUP_FINISHED.boolean) "HOME" else "SETUP",
         enterTransition = {
-            slideInHorizontally(animSpec, initialOffsetX = { it }) + fadeIn()
+            slideInHorizontally(animSpec, initialOffsetX = { it / 4 }) + fadeIn(fadeSpec)
         },
         exitTransition = {
-            slideOutHorizontally(targetOffsetX = { -it }) + fadeOut()
+            slideOutHorizontally(animSpec, targetOffsetX = { -it / 4 }) + fadeOut(fadeSpec)
         },
         popEnterTransition = {
-            slideInHorizontally(animSpec, initialOffsetX = { -it }) + fadeIn()
+            slideInHorizontally(animSpec, initialOffsetX = { -it / 4 }) + fadeIn(fadeSpec)
         },
         popExitTransition = {
-            slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+            slideOutHorizontally(animSpec, targetOffsetX = { it / 4 }) + fadeOut(fadeSpec)
         }
     ) {
         composable("HOME") {
@@ -284,7 +299,7 @@ fun HomeNavGraph(navController: NavHostController, viewModel: GPEmulationViewMod
         }
 
         composable("about") {
-            AboutScreen()
+            AboutScreen(onBack = navController::navigateUp)
         }
 
         composable("disclaimer") {
@@ -356,5 +371,5 @@ enum class AppDestinations(
     val icon: Int,
 ) {
     HOME("Profiles", R.drawable.ic_home),
-    SETTINGS("Options", io.github.compose_preferences.R.drawable.ic_settings),
+    SETTINGS("Options", R.drawable.ic_settings),
 }

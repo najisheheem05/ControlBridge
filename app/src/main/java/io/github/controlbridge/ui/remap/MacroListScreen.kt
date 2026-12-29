@@ -1,20 +1,52 @@
 package io.github.controlbridge.ui.remap
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.controlbridge.R
-import io.github.controlbridge.models.*
+import io.github.controlbridge.WireTheme
+import io.github.controlbridge.models.Macro
+import io.github.controlbridge.models.MacroStep
+import io.github.controlbridge.models.Profile
 import io.github.controlbridge.profile.ProfileStorage
+import io.github.controlbridge.ui.components.WireButton
+import io.github.controlbridge.ui.components.WireIcon
+import io.github.controlbridge.ui.components.WireIconButton
+import io.github.controlbridge.ui.components.WireSectionHeader
+import io.github.controlbridge.ui.components.WireShape
+import io.github.controlbridge.ui.components.WireText
+import io.github.controlbridge.ui.components.WireTopBar
+import io.github.controlbridge.ui.components.cornerBrackets
+import io.github.controlbridge.ui.components.wireClickable
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MacroListScreen(
     profileId: String,
@@ -22,6 +54,7 @@ fun MacroListScreen(
     navigateBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val colors = WireTheme.colors
     var profile by remember {
         mutableStateOf(ProfileStorage.load(context, profileId)!!)
     }
@@ -42,57 +75,128 @@ fun MacroListScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Macros - ${mode.name}") },
-                navigationIcon = {
-                    IconButton(onClick = navigateBack) {
-                        Icon(painterResource(R.drawable.ic_keyboard_arrow_left), "Back")
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            WireTopBar(
+                title = "Macros",
+                subtitle = "Mode // ${mode.name}",
+                onBack = navigateBack,
+            )
+
+            if (mode.macros.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .border(1.dp, colors.line, WireShape)
+                            .cornerBrackets(color = colors.accent, length = 10.dp)
+                            .padding(horizontal = 28.dp, vertical = 28.dp),
+                    ) {
+                        WireText(
+                            text = "[ NO MACROS ]",
+                            style = WireTheme.type.titleMedium,
+                            color = colors.textPrimary,
+                        )
+                        WireText(
+                            text = "Create button sequences with custom delays.",
+                            style = WireTheme.type.bodySmall,
+                            color = colors.textSecondary,
+                        )
+                        WireButton(
+                            text = "New Macro",
+                            leadingIcon = R.drawable.ic_add,
+                            onClick = {
+                                editingMacro = null
+                                showEditor = true
+                            }
+                        )
                     }
                 }
-            )
-        },
-        floatingActionButton = {
-            FloatingActionButton(onClick = {
-                editingMacro = null
-                showEditor = true
-            }) {
-                Text("+")
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 12.dp,
+                        bottom = 88.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    item {
+                        WireSectionHeader(
+                            text = "SEQUENCES [${mode.macros.size.toString().padStart(2, '0')}]",
+                            accent = true,
+                        )
+                    }
+
+                    itemsIndexed(mode.macros, key = { _, m -> m.id }) { index, macro ->
+                        MacroCard(
+                            index = index + 1,
+                            macro = macro,
+                            onEdit = {
+                                editingMacro = macro
+                                showEditor = true
+                            },
+                            onDelete = {
+                                val updatedMode = mode.copy(
+                                    macros = mode.macros.filter { it.id != macro.id }
+                                )
+                                val updatedProfile = profile.copy(
+                                    modes = profile.modes.map {
+                                        if (it.id == updatedMode.id) updatedMode else it
+                                    }
+                                )
+                                saveProfile(updatedProfile)
+                            }
+                        )
+                    }
+                }
             }
         }
-    ) { padding ->
-        if (mode.macros.isEmpty()) {
+
+        if (mode.macros.isNotEmpty()) {
             Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(16.dp)
+                    .background(colors.background, WireShape)
+                    .border(1.dp, colors.accent, WireShape)
+                    .cornerBrackets(color = colors.textPrimary, length = 7.dp, strokeWidth = 1.5.dp)
+                    .wireClickable {
+                        editingMacro = null
+                        showEditor = true
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                Text("No macros yet. Tap + to create one.")
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(mode.macros, key = { it.id }) { macro ->
-                    MacroCard(
-                        macro = macro,
-                        onEdit = {
-                            editingMacro = macro
-                            showEditor = true
-                        },
-                        onDelete = {
-                            val updatedMode = mode.copy(
-                                macros = mode.macros.filter { it.id != macro.id }
-                            )
-                            val updatedProfile = profile.copy(
-                                modes = profile.modes.map {
-                                    if (it.id == updatedMode.id) updatedMode else it
-                                }
-                            )
-                            saveProfile(updatedProfile)
-                        }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    WireIcon(
+                        painter = painterResource(R.drawable.ic_add),
+                        contentDescription = "New Macro",
+                        tint = colors.accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    WireText(
+                        text = "NEW MACRO",
+                        style = WireTheme.type.label.copy(fontWeight = FontWeight.Bold),
+                        color = colors.accent,
                     )
                 }
             }
@@ -124,39 +228,75 @@ fun MacroListScreen(
 
 @Composable
 fun MacroCard(
+    index: Int,
     macro: Macro,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+    val colors = WireTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, colors.line, WireShape)
+            .wireClickable(onClick = onEdit)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WireText(
+            text = index.toString().padStart(2, '0'),
+            style = WireTheme.type.label,
+            color = colors.accent,
+            modifier = Modifier.padding(end = 12.dp),
+        )
+
+        Column(modifier = Modifier.weight(1f)) {
+            WireText(
+                text = macro.name.uppercase(),
+                style = WireTheme.type.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = colors.textPrimary,
+            )
+            Spacer(Modifier.height(4.dp))
+            WireText(
+                text = macro.steps.joinToString(" → ") { step ->
+                    when (step) {
+                        is MacroStep.Press -> "+${step.key.name}"
+                        is MacroStep.Release -> "-${step.key.name}"
+                        is MacroStep.Delay -> "${step.millis}ms"
+                    }
+                },
+                style = WireTheme.type.monoSmall,
+                color = colors.textSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Spacer(Modifier.width(8.dp))
+
+        WireIconButton(
+            onClick = onEdit,
+            borderColor = colors.lineSubtle,
+            modifier = Modifier.size(34.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(macro.name, style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    macro.steps.joinToString(" → ") { step ->
-                        when (step) {
-                            is MacroStep.Press -> "Press ${step.key.name}"
-                            is MacroStep.Release -> "Release ${step.key.name}"
-                            is MacroStep.Delay -> "${step.millis}ms"
-                        }
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2
-                )
-            }
-            IconButton(onClick = onEdit) {
-                Icon(painterResource(R.drawable.ic_edit), "Edit")
-            }
-            IconButton(onClick = onDelete) {
-                Icon(painterResource(io.github.compose_preferences.R.drawable.ic_delete), "Delete")
-            }
+            WireIcon(
+                painter = painterResource(R.drawable.ic_edit),
+                contentDescription = "Edit",
+                tint = colors.textPrimary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        WireIconButton(
+            onClick = onDelete,
+            borderColor = colors.lineSubtle,
+            modifier = Modifier.size(34.dp),
+        ) {
+            WireIcon(
+                painter = painterResource(R.drawable.ic_delete),
+                contentDescription = "Delete",
+                tint = colors.danger,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }
