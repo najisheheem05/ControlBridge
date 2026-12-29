@@ -94,6 +94,7 @@ import io.github.controlbridge.input.GyroController
 import io.github.controlbridge.models.AnalogStickElement
 import io.github.controlbridge.models.ButtonElement
 import io.github.controlbridge.models.ButtonShape
+import io.github.controlbridge.models.ButtonStyle
 import io.github.controlbridge.models.ControllerElement
 import io.github.controlbridge.models.DpadElement
 import io.github.controlbridge.models.GamepadKey
@@ -105,10 +106,13 @@ import io.github.controlbridge.models.MIN_BUTTON_AXIS_SCALE
 import io.github.controlbridge.models.MappingAction
 import io.github.controlbridge.models.Mode
 import io.github.controlbridge.models.Profile
+import io.github.controlbridge.models.displayLabel
 import io.github.controlbridge.profile.ProfileStorage
 import io.github.controlbridge.profile.ProfileStorage.activeMode
 import io.github.controlbridge.profile.ProfileStorage.updateElement
 import io.github.controlbridge.transport.TransportManager
+import io.github.controlbridge.ui.components.PlayStationSymbol
+import io.github.controlbridge.ui.components.PsFaceSymbol
 import io.github.controlbridge.ui.components.WireDivider
 import io.github.controlbridge.ui.components.WireIcon
 import io.github.controlbridge.ui.components.WireIconButton
@@ -199,6 +203,8 @@ fun GPEmulationScreen(
     }
 
     val showLatencyIndicator by GlobalConfig.showLatencyFlow.collectAsState(true)
+    val buttonStyleId by GlobalConfig.buttonStyleFlow.collectAsState(initial = GlobalConfig.BUTTON_STYLE.string)
+    val buttonStyle = remember(buttonStyleId) { ButtonStyle.fromId(buttonStyleId) }
     val baseColors = WireTheme.colors
     val hudColors = remember(baseColors.accentPreset, baseColors.fullNeon) {
         buildWireColors(
@@ -514,6 +520,7 @@ fun GPEmulationScreen(
                         isPressed = pointerTracks.values.any { it.controlId == element.id },
                         isEditMode = isEditMode,
                         isSelected = selectedElementId == element.id,
+                        buttonStyle = buttonStyle,
                         onSelect = { selectedElementId = element.id },
                         onUpdate = { updated ->
                             currentProfile = currentProfile.updateElement(updated.id) { updated }
@@ -602,6 +609,7 @@ fun GPEmulationScreen(
                         )
                     },
                     maxPanelHeight = maxHeight - 24.dp,
+                    buttonStyle = buttonStyle,
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
             }
@@ -633,7 +641,8 @@ fun GamepadButton(
     isSelected: Boolean,
     onSelect: () -> Unit,
     onUpdate: (ButtonElement) -> Unit,
-    isEditMode: Boolean
+    isEditMode: Boolean,
+    buttonStyle: ButtonStyle = ButtonStyle.XBOX,
 ) {
     val density = LocalDensity.current
 
@@ -804,7 +813,7 @@ fun GamepadButton(
             if (!customLabel.isNullOrBlank()) {
                 CustomGamepadButtonLabel(customLabel, widthDp, labelColor)
             } else {
-                GamepadButtonLabel(button.key.name, labelColor)
+                GamepadButtonLabel(button.key.name, labelColor, buttonStyle)
             }
         }
     }
@@ -1304,6 +1313,7 @@ fun EditPanel(
     onUpdateAll: (size: Float?, opacity: Float?, enabled: Boolean?) -> Unit,
     onReset: () -> Unit,
     maxPanelHeight: Dp = 320.dp,
+    buttonStyle: ButtonStyle = ButtonStyle.XBOX,
     modifier: Modifier = Modifier
 ) {
     val hudColors = WireTheme.colors
@@ -1321,7 +1331,7 @@ fun EditPanel(
     val currentSize = referenceElement?.size ?: 0.15f
     val currentOpacity = referenceElement?.opacity ?: 0.5f
     val currentEnabled = referenceElement?.enabled ?: true
-    val isRectButton = element is ButtonElement && element.shape == ButtonShape.RECTANGLE
+    val rectButton = if (element is ButtonElement && element.shape == ButtonShape.RECTANGLE) element else null
 
     Box(
         modifier = modifier
@@ -1422,7 +1432,45 @@ fun EditPanel(
                     }
                 }
 
-                if (isRectButton && element is ButtonElement) {
+                // Normal uniform X & Y scaling (always available)
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        WireText(
+                            text = if (rectButton != null) "SIZE (X & Y)" else "SIZE",
+                            style = WireTheme.type.labelSmall,
+                            color = hudColors.textSecondary,
+                        )
+                        WireText(
+                            text = "${(currentSize * 100).roundToInt()}%",
+                            style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = hudColors.accent,
+                        )
+                    }
+                    WireSlider(
+                        value = currentSize,
+                        onValueChange = { value ->
+                            if (isAllSelected) {
+                                onUpdateAll(value, null, null)
+                            } else {
+                                element.let {
+                                    when (it) {
+                                        is ButtonElement -> onUpdate(it.copy(size = value))
+                                        is AnalogStickElement -> onUpdate(it.copy(size = value))
+                                        is DpadElement -> onUpdate(it.copy(size = value))
+                                    }
+                                }
+                            }
+                        },
+                        valueRange = 0.05f..0.3f,
+                        accentColor = hudColors.accent,
+                    )
+                }
+
+                // Independent X and Y scaling for rectangular buttons
+                if (rectButton != null) {
                     Column {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1438,27 +1486,27 @@ fun EditPanel(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                if (element.widthScale != 1.0f || element.heightScale != 1.0f) {
+                                if (rectButton.widthScale != 1.0f || rectButton.heightScale != 1.0f) {
                                     WireText(
                                         text = "[1:1]",
                                         style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         color = hudColors.textSecondary,
                                         modifier = Modifier.wireClickable {
-                                            onUpdate(element.copy(widthScale = 1.0f, heightScale = 1.0f))
+                                            onUpdate(rectButton.copy(widthScale = 1.0f, heightScale = 1.0f))
                                         },
                                     )
                                 }
                                 WireText(
-                                    text = String.format("%.2f×", element.widthScale),
+                                    text = String.format("%.2f×", rectButton.widthScale),
                                     style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = hudColors.accent,
                                 )
                             }
                         }
                         WireSlider(
-                            value = element.widthScale.coerceIn(MIN_BUTTON_AXIS_SCALE, MAX_BUTTON_AXIS_SCALE),
+                            value = rectButton.widthScale.coerceIn(MIN_BUTTON_AXIS_SCALE, MAX_BUTTON_AXIS_SCALE),
                             onValueChange = { value ->
-                                onUpdate(element.copy(widthScale = value))
+                                onUpdate(rectButton.copy(widthScale = value))
                             },
                             valueRange = MIN_BUTTON_AXIS_SCALE..MAX_BUTTON_AXIS_SCALE,
                             accentColor = hudColors.accent,
@@ -1476,53 +1524,17 @@ fun EditPanel(
                                 color = hudColors.textSecondary,
                             )
                             WireText(
-                                text = String.format("%.2f×", element.heightScale),
+                                text = String.format("%.2f×", rectButton.heightScale),
                                 style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = hudColors.accent,
                             )
                         }
                         WireSlider(
-                            value = element.heightScale.coerceIn(MIN_BUTTON_AXIS_SCALE, MAX_BUTTON_AXIS_SCALE),
+                            value = rectButton.heightScale.coerceIn(MIN_BUTTON_AXIS_SCALE, MAX_BUTTON_AXIS_SCALE),
                             onValueChange = { value ->
-                                onUpdate(element.copy(heightScale = value))
+                                onUpdate(rectButton.copy(heightScale = value))
                             },
                             valueRange = MIN_BUTTON_AXIS_SCALE..MAX_BUTTON_AXIS_SCALE,
-                            accentColor = hudColors.accent,
-                        )
-                    }
-                } else {
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            WireText(
-                                text = "SIZE",
-                                style = WireTheme.type.labelSmall,
-                                color = hudColors.textSecondary,
-                            )
-                            WireText(
-                                text = "${(currentSize * 100).roundToInt()}%",
-                                style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = hudColors.accent,
-                            )
-                        }
-                        WireSlider(
-                            value = currentSize,
-                            onValueChange = { value ->
-                                if (isAllSelected) {
-                                    onUpdateAll(value, null, null)
-                                } else {
-                                    element.let {
-                                        when (it) {
-                                            is ButtonElement -> onUpdate(it.copy(size = value))
-                                            is AnalogStickElement -> onUpdate(it.copy(size = value))
-                                            is DpadElement -> onUpdate(it.copy(size = value))
-                                        }
-                                    }
-                                }
-                            },
-                            valueRange = 0.05f..0.3f,
                             accentColor = hudColors.accent,
                         )
                     }
@@ -1575,7 +1587,7 @@ fun EditPanel(
                             onUpdate(element.copy(label = cleaned.ifBlank { null }))
                         },
                         label = "Custom Label",
-                        placeholder = element.key.name,
+                        placeholder = element.key.displayLabel(buttonStyle),
                         supportingText = "${element.label.orEmpty().length}/$MAX_BUTTON_LABEL_LENGTH",
                         singleLine = true,
                         borderColor = hudColors.line,
@@ -1642,12 +1654,33 @@ fun FullScreen() {
 }
 
 @Composable
-fun GamepadButtonLabel(keyName: String, tint: Color = WireTheme.colors.textPrimary) {
+fun GamepadButtonLabel(
+    keyName: String,
+    tint: Color = WireTheme.colors.textPrimary,
+    buttonStyle: ButtonStyle = ButtonStyle.XBOX,
+) {
+    val isPs = buttonStyle == ButtonStyle.PLAYSTATION
     when (keyName) {
-        "A" -> WireText("A", style = labelStyle(), color = tint)
-        "B" -> WireText("B", style = labelStyle(), color = tint)
-        "X" -> WireText("X", style = labelStyle(), color = tint)
-        "Y" -> WireText("Y", style = labelStyle(), color = tint)
+        "A" -> if (isPs) {
+            PlayStationSymbol(PsFaceSymbol.CROSS, tint = tint, size = 20.dp, strokeWidth = 2.dp)
+        } else {
+            WireText("A", style = labelStyle(), color = tint)
+        }
+        "B" -> if (isPs) {
+            PlayStationSymbol(PsFaceSymbol.CIRCLE, tint = tint, size = 20.dp, strokeWidth = 2.dp)
+        } else {
+            WireText("B", style = labelStyle(), color = tint)
+        }
+        "X" -> if (isPs) {
+            PlayStationSymbol(PsFaceSymbol.SQUARE, tint = tint, size = 18.dp, strokeWidth = 2.dp)
+        } else {
+            WireText("X", style = labelStyle(), color = tint)
+        }
+        "Y" -> if (isPs) {
+            PlayStationSymbol(PsFaceSymbol.TRIANGLE, tint = tint, size = 20.dp, strokeWidth = 2.dp)
+        } else {
+            WireText("Y", style = labelStyle(), color = tint)
+        }
 
         "DPAD_UP" -> WireIcon(
             painter = painterResource(R.drawable.ic_dpad_chevron),
@@ -1674,22 +1707,32 @@ fun GamepadButtonLabel(keyName: String, tint: Color = WireTheme.colors.textPrima
             modifier = Modifier.size(16.dp).rotate(270f)
         )
 
-        "LB" -> WireText("LB", style = smallLabelStyle(), color = tint)
-        "RB" -> WireText("RB", style = smallLabelStyle(), color = tint)
+        "LB" -> WireText(if (isPs) "L1" else "LB", style = smallLabelStyle(), color = tint)
+        "RB" -> WireText(if (isPs) "R1" else "RB", style = smallLabelStyle(), color = tint)
+        "LT" -> WireText(if (isPs) "L2" else "LT", style = smallLabelStyle(), color = tint)
+        "RT" -> WireText(if (isPs) "R2" else "RT", style = smallLabelStyle(), color = tint)
 
-        "START", "MENU" -> WireIcon(
-            painter = painterResource(R.drawable.ic_menu),
-            tint = tint,
-            contentDescription = "Menu",
-            modifier = Modifier.size(20.dp),
-        )
+        "START", "MENU" -> if (isPs) {
+            WireText("OPT", style = smallLabelStyle(), color = tint)
+        } else {
+            WireIcon(
+                painter = painterResource(R.drawable.ic_menu),
+                tint = tint,
+                contentDescription = "Menu",
+                modifier = Modifier.size(20.dp),
+            )
+        }
 
-        "SELECT", "VIEW" -> WireIcon(
-            painter = painterResource(R.drawable.ic_view),
-            tint = tint,
-            contentDescription = "View",
-            modifier = Modifier.size(20.dp),
-        )
+        "SELECT", "VIEW" -> if (isPs) {
+            WireText("SHR", style = smallLabelStyle(), color = tint)
+        } else {
+            WireIcon(
+                painter = painterResource(R.drawable.ic_view),
+                tint = tint,
+                contentDescription = "View",
+                modifier = Modifier.size(20.dp),
+            )
+        }
 
         else -> WireText(keyName, style = smallLabelStyle(), color = tint)
     }

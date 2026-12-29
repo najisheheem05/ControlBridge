@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,9 +24,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.controlbridge.R
 import io.github.controlbridge.WireTheme
+import io.github.controlbridge.models.ButtonStyle
 import io.github.controlbridge.models.GamepadKey
 import io.github.controlbridge.models.Macro
 import io.github.controlbridge.models.MacroStep
+import io.github.controlbridge.models.displayLabel
+import io.github.controlbridge.utils.settings.GlobalConfig
 import io.github.controlbridge.ui.components.WireBottomSheet
 import io.github.controlbridge.ui.components.WireButton
 import io.github.controlbridge.ui.components.WireDialog
@@ -47,6 +51,8 @@ fun MacroEditorSheet(
     onDismiss: () -> Unit
 ) {
     val colors = WireTheme.colors
+    val buttonStyleId by GlobalConfig.buttonStyleFlow.collectAsState(initial = GlobalConfig.BUTTON_STYLE.string)
+    val buttonStyle = remember(buttonStyleId) { ButtonStyle.fromId(buttonStyleId) }
     var name by remember { mutableStateOf(macro?.name ?: "") }
     var steps by remember { mutableStateOf(macro?.steps?.toMutableList() ?: mutableListOf()) }
     var showAddStep by remember { mutableStateOf(false) }
@@ -95,8 +101,8 @@ fun MacroEditorSheet(
                         )
                         WireText(
                             text = when (step) {
-                                is MacroStep.Press -> "PRESS  ${step.key.name}"
-                                is MacroStep.Release -> "RELEASE  ${step.key.name}"
+                                is MacroStep.Press -> "PRESS  ${step.key.displayLabel(buttonStyle)}"
+                                is MacroStep.Release -> "RELEASE  ${step.key.displayLabel(buttonStyle)}"
                                 is MacroStep.Delay -> "DELAY  ${step.millis}ms"
                             },
                             modifier = Modifier.weight(1f),

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,10 +34,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.controlbridge.R
 import io.github.controlbridge.WireTheme
+import io.github.controlbridge.models.ButtonStyle
 import io.github.controlbridge.models.Macro
 import io.github.controlbridge.models.MacroStep
 import io.github.controlbridge.models.Profile
+import io.github.controlbridge.models.displayLabel
 import io.github.controlbridge.profile.ProfileStorage
+import io.github.controlbridge.utils.settings.GlobalConfig
 import io.github.controlbridge.ui.components.WireButton
 import io.github.controlbridge.ui.components.WireIcon
 import io.github.controlbridge.ui.components.WireIconButton
@@ -234,6 +238,8 @@ fun MacroCard(
     onDelete: () -> Unit
 ) {
     val colors = WireTheme.colors
+    val buttonStyleId by GlobalConfig.buttonStyleFlow.collectAsState(initial = GlobalConfig.BUTTON_STYLE.string)
+    val buttonStyle = remember(buttonStyleId) { ButtonStyle.fromId(buttonStyleId) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -259,8 +265,8 @@ fun MacroCard(
             WireText(
                 text = macro.steps.joinToString(" → ") { step ->
                     when (step) {
-                        is MacroStep.Press -> "+${step.key.name}"
-                        is MacroStep.Release -> "-${step.key.name}"
+                        is MacroStep.Press -> "+${step.key.displayLabel(buttonStyle)}"
+                        is MacroStep.Release -> "-${step.key.displayLabel(buttonStyle)}"
                         is MacroStep.Delay -> "${step.millis}ms"
                     }
                 },
