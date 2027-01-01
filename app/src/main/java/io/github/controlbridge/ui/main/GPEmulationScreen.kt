@@ -97,6 +97,7 @@ import io.github.controlbridge.models.ButtonShape
 import io.github.controlbridge.models.ButtonStyle
 import io.github.controlbridge.models.ControllerElement
 import io.github.controlbridge.models.DpadElement
+import io.github.controlbridge.models.ElementAlignment
 import io.github.controlbridge.models.GamepadKey
 import io.github.controlbridge.models.GestureType
 import io.github.controlbridge.models.GyroTarget
@@ -105,8 +106,14 @@ import io.github.controlbridge.models.MAX_BUTTON_LABEL_LENGTH
 import io.github.controlbridge.models.MIN_BUTTON_AXIS_SCALE
 import io.github.controlbridge.models.MappingAction
 import io.github.controlbridge.models.Mode
+import io.github.controlbridge.models.NormalizedRect
 import io.github.controlbridge.models.Profile
+import io.github.controlbridge.models.alignElements
+import io.github.controlbridge.models.computeClampedGroupDelta
+import io.github.controlbridge.models.copyElementCommon
 import io.github.controlbridge.models.displayLabel
+import io.github.controlbridge.models.moveElementsByDelta
+import io.github.controlbridge.models.selectElementsInRect
 import io.github.controlbridge.profile.ProfileStorage
 import io.github.controlbridge.profile.ProfileStorage.activeMode
 import io.github.controlbridge.profile.ProfileStorage.updateElement
@@ -176,10 +183,88 @@ fun GPEmulationScreen(
         }
     }
 
-    var selectedElementId by remember { mutableStateOf<String?>(null) }
+    var isMultiSelectMode by remember { mutableStateOf(false) }
+    var selectedElementIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    val selectedElement = remember(selectedElementId, currentProfile) {
-        currentProfile.layout.elements.firstOrNull { it.id == selectedElementId }
+    val selectedElements = remember(selectedElementIds, currentProfile) {
+        currentProfile.layout.elements.filter { it.id in selectedElementIds }
+    }
+
+    // Shared group-drag preview state so all selected elements move in lockstep
+    var dragTargetIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var dragSnapshotElements by remember { mutableStateOf<List<ControllerElement>>(emptyList()) }
+    var dragRawDelta by remember { mutableStateOf(Offset.Zero) }
+    var dragClampedDelta by remember { mutableStateOf(Offset.Zero) }
+
+    // Marquee selection rectangle (normalized 0..1) while dragging empty canvas in multi-select mode
+    var marqueeStart by remember { mutableStateOf<Offset?>(null) }
+    var marqueeCurrent by remember { mutableStateOf<Offset?>(null) }
+
+    val handleElementTap: (String) -> Unit = { id ->
+        selectedElementIds = if (isMultiSelectMode) {
+            if (id in selectedElementIds) selectedElementIds - id else selectedElementIds + id
+        } else {
+            setOf(id)
+        }
+    }
+
+    val handleGroupDragStart: (String) -> Unit = { id ->
+        val activeIds = when {
+            id in selectedElementIds -> selectedElementIds
+            isMultiSelectMode -> selectedElementIds + id
+            else -> setOf(id)
+        }
+        selectedElementIds = activeIds
+        dragTargetIds = activeIds
+        dragSnapshotElements = currentProfile.layout.elements
+        dragRawDelta = Offset.Zero
+        dragClampedDelta = Offset.Zero
+    }
+
+    val handleGroupDragDelta: (Offset, Float, Float) -> Unit = { dragAmountPx, wPx, hPx ->
+        if (dragTargetIds.isNotEmpty() && wPx > 0f && hPx > 0f) {
+            val newRaw = Offset(
+                dragRawDelta.x + dragAmountPx.x / wPx,
+                dragRawDelta.y + dragAmountPx.y / hPx,
+            )
+            dragRawDelta = newRaw
+            val (cdx, cdy) = computeClampedGroupDelta(
+                elements = dragSnapshotElements,
+                targetIds = dragTargetIds,
+                rawDx = newRaw.x,
+                rawDy = newRaw.y,
+                screenWidthPx = wPx,
+                screenHeightPx = hPx,
+            )
+            dragClampedDelta = Offset(cdx, cdy)
+        }
+    }
+
+    val handleGroupDragEnd: (Float, Float) -> Unit = { wPx, hPx ->
+        if (dragTargetIds.isNotEmpty() && wPx > 0f && hPx > 0f) {
+            val updatedElements = moveElementsByDelta(
+                elements = dragSnapshotElements,
+                targetIds = dragTargetIds,
+                rawDx = dragRawDelta.x,
+                rawDy = dragRawDelta.y,
+                screenWidthPx = wPx,
+                screenHeightPx = hPx,
+            )
+            currentProfile = currentProfile.copy(
+                layout = currentProfile.layout.copy(elements = updatedElements)
+            )
+        }
+        dragTargetIds = emptySet()
+        dragSnapshotElements = emptyList()
+        dragRawDelta = Offset.Zero
+        dragClampedDelta = Offset.Zero
+    }
+
+    val handleGroupDragCancel: () -> Unit = {
+        dragTargetIds = emptySet()
+        dragSnapshotElements = emptyList()
+        dragRawDelta = Offset.Zero
+        dragClampedDelta = Offset.Zero
     }
 
     // Mode switch panel
@@ -219,6 +304,8 @@ fun GPEmulationScreen(
     var gyroSensorAvailable by remember { mutableStateOf(true) }
     val latestGyroConfig by rememberUpdatedState(currentProfile.gyro)
     val latestIsLeftStickHeld by rememberUpdatedState(isLeftStickHeld)
+    val latestProfile by rememberUpdatedState(currentProfile)
+    val latestSelectedIds by rememberUpdatedState(selectedElementIds)
 
     val gyroController = remember(context) {
         GyroController(
@@ -282,10 +369,63 @@ fun GPEmulationScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
-                .pointerInput(isEditMode) {
-                    if (isEditMode) {
+                .pointerInput(isEditMode, isMultiSelectMode) {
+                    if (isEditMode && !isMultiSelectMode) {
                         detectTapGestures(
-                            onTap = { selectedElementId = null }
+                            onTap = { selectedElementIds = emptySet() }
+                        )
+                    }
+                }
+                .pointerInput(isEditMode, isMultiSelectMode) {
+                    if (isEditMode && isMultiSelectMode) {
+                        detectDragGestures(
+                            onDragStart = { startOffset ->
+                                val w = size.width.toFloat()
+                                val h = size.height.toFloat()
+                                if (w > 0f && h > 0f) {
+                                    val norm = Offset(
+                                        (startOffset.x / w).coerceIn(0f, 1f),
+                                        (startOffset.y / h).coerceIn(0f, 1f),
+                                    )
+                                    marqueeStart = norm
+                                    marqueeCurrent = norm
+                                }
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                val w = size.width.toFloat()
+                                val h = size.height.toFloat()
+                                if (w > 0f && h > 0f && marqueeStart != null) {
+                                    marqueeCurrent = Offset(
+                                        (change.position.x / w).coerceIn(0f, 1f),
+                                        (change.position.y / h).coerceIn(0f, 1f),
+                                    )
+                                }
+                            },
+                            onDragEnd = {
+                                val start = marqueeStart
+                                val end = marqueeCurrent
+                                val w = size.width.toFloat()
+                                val h = size.height.toFloat()
+                                if (start != null && end != null && w > 0f && h > 0f) {
+                                    val rect = NormalizedRect.fromPoints(start.x, start.y, end.x, end.y)
+                                    val hits = selectElementsInRect(
+                                        elements = latestProfile.layout.elements,
+                                        rect = rect,
+                                        screenWidthPx = w,
+                                        screenHeightPx = h,
+                                    )
+                                    if (hits.isNotEmpty()) {
+                                        selectedElementIds = latestSelectedIds + hits
+                                    }
+                                }
+                                marqueeStart = null
+                                marqueeCurrent = null
+                            },
+                            onDragCancel = {
+                                marqueeStart = null
+                                marqueeCurrent = null
+                            }
                         )
                     }
                 }
@@ -509,7 +649,37 @@ fun GPEmulationScreen(
                 }
             }
 
+            val density = LocalDensity.current
+            val screenWidthPx = with(density) { maxWidth.toPx() }
+            val screenHeightPx = with(density) { maxHeight.toPx() }
+
+            if (isEditMode && (isMultiSelectMode || selectedElementIds.size > 1)) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 10.dp)
+                        .background(Color(0xE6000000), WireShape)
+                        .border(1.dp, hudColors.accent, WireShape)
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                ) {
+                    val statusLabel = when {
+                        isMultiSelectMode && selectedElementIds.isEmpty() ->
+                            "MULTI-SELECT · TAP OR DRAG BOX"
+                        selectedElementIds.size > 1 ->
+                            "${selectedElementIds.size} SELECTED · DRAG ANY TO MOVE"
+                        else ->
+                            "MULTI-SELECT · ${selectedElementIds.size} SELECTED"
+                    }
+                    WireText(
+                        text = statusLabel,
+                        color = hudColors.accent,
+                        style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    )
+                }
+            }
+
             currentProfile.layout.elements.forEach { element ->
+                val activeDragOffset = if (element.id in dragTargetIds) dragClampedDelta else Offset.Zero
                 when (element) {
                     is ButtonElement -> GamepadButton(
                         modifier = Modifier,
@@ -519,12 +689,14 @@ fun GPEmulationScreen(
                         buttonBounds = buttonBounds,
                         isPressed = pointerTracks.values.any { it.controlId == element.id },
                         isEditMode = isEditMode,
-                        isSelected = selectedElementId == element.id,
+                        isSelected = element.id in selectedElementIds,
+                        dragOffset = activeDragOffset,
                         buttonStyle = buttonStyle,
-                        onSelect = { selectedElementId = element.id },
-                        onUpdate = { updated ->
-                            currentProfile = currentProfile.updateElement(updated.id) { updated }
-                        }
+                        onSelect = { handleElementTap(element.id) },
+                        onDragStart = { handleGroupDragStart(element.id) },
+                        onDragDelta = { delta -> handleGroupDragDelta(delta, screenWidthPx, screenHeightPx) },
+                        onDragEnd = { handleGroupDragEnd(screenWidthPx, screenHeightPx) },
+                        onDragCancel = handleGroupDragCancel,
                     )
 
                     is AnalogStickElement -> AnalogStick(
@@ -534,11 +706,13 @@ fun GPEmulationScreen(
                         screenHeight = maxHeight,
                         controlPointers = controlPointers,
                         isEditMode = isEditMode,
-                        isSelected = selectedElementId == element.id,
-                        onSelect = { selectedElementId = element.id },
-                        onUpdate = { updated ->
-                            currentProfile = currentProfile.updateElement(updated.id) { updated }
-                        },
+                        isSelected = element.id in selectedElementIds,
+                        dragOffset = activeDragOffset,
+                        onSelect = { handleElementTap(element.id) },
+                        onDragStart = { handleGroupDragStart(element.id) },
+                        onDragDelta = { delta -> handleGroupDragDelta(delta, screenWidthPx, screenHeightPx) },
+                        onDragEnd = { handleGroupDragEnd(screenWidthPx, screenHeightPx) },
+                        onDragCancel = handleGroupDragCancel,
                         onActiveChange = { isLeftStickHeld = it },
                     )
 
@@ -549,60 +723,144 @@ fun GPEmulationScreen(
                         buttonBounds = buttonBounds,
                         pressedControlIds = pointerTracks.values.map { it.controlId }.toSet(),
                         isEditMode = isEditMode,
-                        isSelected = selectedElementId == element.id,
-                        onSelect = { selectedElementId = element.id },
-                        onUpdate = { updated ->
-                            currentProfile = currentProfile.updateElement(updated.id) { updated }
-                        }
+                        isSelected = element.id in selectedElementIds,
+                        dragOffset = activeDragOffset,
+                        onSelect = { handleElementTap(element.id) },
+                        onDragStart = { handleGroupDragStart(element.id) },
+                        onDragDelta = { delta -> handleGroupDragDelta(delta, screenWidthPx, screenHeightPx) },
+                        onDragEnd = { handleGroupDragEnd(screenWidthPx, screenHeightPx) },
+                        onDragCancel = handleGroupDragCancel,
                     )
                 }
             }
 
+            // Marquee selection box overlay
+            val mStart = marqueeStart
+            val mEnd = marqueeCurrent
+            if (isEditMode && mStart != null && mEnd != null) {
+                val rect = NormalizedRect.fromPoints(mStart.x, mStart.y, mEnd.x, mEnd.y)
+                Box(
+                    modifier = Modifier
+                        .offset(
+                            x = maxWidth * rect.left,
+                            y = maxHeight * rect.top,
+                        )
+                        .size(
+                            width = maxWidth * (rect.right - rect.left),
+                            height = maxHeight * (rect.bottom - rect.top),
+                        )
+                        .background(hudColors.accentDim, WireShape)
+                        .border(1.dp, hudColors.accent, WireShape)
+                        .cornerBrackets(color = hudColors.accent, length = 6.dp, strokeWidth = 1.5.dp)
+                )
+            }
+
             if (isEditMode) {
                 EditPanel(
-                    element = selectedElement,
+                    selectedElements = selectedElements,
                     allElements = currentProfile.layout.elements,
+                    isMultiSelectMode = isMultiSelectMode,
+                    onToggleMultiSelect = { isMultiSelectMode = !isMultiSelectMode },
+                    onSelectAll = {
+                        isMultiSelectMode = true
+                        selectedElementIds = currentProfile.layout.elements.map { it.id }.toSet()
+                    },
+                    onSelectButtons = {
+                        isMultiSelectMode = true
+                        selectedElementIds = currentProfile.layout.elements
+                            .filterIsInstance<ButtonElement>()
+                            .map { it.id }
+                            .toSet()
+                    },
+                    onClearSelection = {
+                        selectedElementIds = emptySet()
+                    },
                     onUpdate = { updated ->
                         currentProfile = currentProfile.updateElement(updated.id) { updated }
                     },
-                    onUpdateAll = { size, opacity, enabled ->
-                        var temp = currentProfile
-                        currentProfile.layout.elements.forEach { el ->
-                            val updated = when (el) {
-                                is ButtonElement -> el.copy(
-                                    size = size ?: el.size,
-                                    opacity = opacity ?: el.opacity,
-                                    enabled = enabled ?: el.enabled
-                                )
-                                is AnalogStickElement -> el.copy(
-                                    size = size ?: el.size,
-                                    opacity = opacity ?: el.opacity,
-                                    enabled = enabled ?: el.enabled
-                                )
-                                is DpadElement -> el.copy(
-                                    size = size ?: el.size,
-                                    opacity = opacity ?: el.opacity,
-                                    enabled = enabled ?: el.enabled
-                                )
-                            }
-                            temp = temp.updateElement(updated.id) { updated }
+                    onUpdateCommon = { size, opacity, enabled ->
+                        val targets = if (selectedElementIds.isEmpty()) {
+                            currentProfile.layout.elements.map { it.id }.toSet()
+                        } else {
+                            selectedElementIds
                         }
-                        currentProfile = temp
+                        val updatedElements = currentProfile.layout.elements.map { el ->
+                            if (el.id in targets) copyElementCommon(el, size, opacity, enabled) else el
+                        }
+                        currentProfile = currentProfile.copy(
+                            layout = currentProfile.layout.copy(elements = updatedElements)
+                        )
+                    },
+                    onUpdateButtonsShape = { shape ->
+                        val targets = if (selectedElementIds.isEmpty()) {
+                            currentProfile.layout.elements.map { it.id }.toSet()
+                        } else {
+                            selectedElementIds
+                        }
+                        val updatedElements = currentProfile.layout.elements.map { el ->
+                            if (el is ButtonElement && el.id in targets) el.copy(shape = shape) else el
+                        }
+                        currentProfile = currentProfile.copy(
+                            layout = currentProfile.layout.copy(elements = updatedElements)
+                        )
+                    },
+                    onUpdateRectButtonsScale = { widthScale, heightScale ->
+                        val targets = if (selectedElementIds.isEmpty()) {
+                            currentProfile.layout.elements.map { it.id }.toSet()
+                        } else {
+                            selectedElementIds
+                        }
+                        val updatedElements = currentProfile.layout.elements.map { el ->
+                            if (el is ButtonElement && el.shape == ButtonShape.RECTANGLE && el.id in targets) {
+                                el.copy(
+                                    widthScale = widthScale ?: el.widthScale,
+                                    heightScale = heightScale ?: el.heightScale,
+                                )
+                            } else el
+                        }
+                        currentProfile = currentProfile.copy(
+                            layout = currentProfile.layout.copy(elements = updatedElements)
+                        )
+                    },
+                    onAlignSelected = { alignment ->
+                        val updatedElements = alignElements(
+                            elements = currentProfile.layout.elements,
+                            targetIds = selectedElementIds,
+                            alignment = alignment,
+                            screenWidthPx = screenWidthPx,
+                            screenHeightPx = screenHeightPx,
+                        )
+                        currentProfile = currentProfile.copy(
+                            layout = currentProfile.layout.copy(elements = updatedElements)
+                        )
                     },
                     onReset = {
+                        val targetIds = selectedElementIds
+                        val title = when (targetIds.size) {
+                            0 -> "Reset All Elements"
+                            1 -> "Reset Button: ${targetIds.first()}"
+                            else -> "Reset Selected (${targetIds.size})"
+                        }
+                        val message = when (targetIds.size) {
+                            0 -> "Are you sure you want to reset all buttons and sticks?"
+                            1 -> "Are you sure you want to reset this element?"
+                            else -> "Are you sure you want to reset the ${targetIds.size} selected elements?"
+                        }
                         AlertDialogQueue.show(
                             AppDialog.Message(
-                                title = "Reset Button: ${selectedElement?.id ?: "All"}",
-                                message = "Are you sure you want to reset this button?",
+                                title = title,
+                                message = message,
                                 onConfirm = {
-                                    if (selectedElementId != null) {
-                                        val defaultElement =
-                                            defaultProfile.layout.elements.firstOrNull { it.id == selectedElementId }
-                                        if (defaultElement != null) {
-                                            currentProfile = currentProfile.updateElement(selectedElementId!!) { defaultElement }
-                                        }
-                                    } else {
+                                    if (targetIds.isEmpty()) {
                                         currentProfile = currentProfile.copy(layout = defaultProfile.layout)
+                                    } else {
+                                        val defaultsById = defaultProfile.layout.elements.associateBy { it.id }
+                                        val updatedElements = currentProfile.layout.elements.map { el ->
+                                            if (el.id in targetIds) defaultsById[el.id] ?: el else el
+                                        }
+                                        currentProfile = currentProfile.copy(
+                                            layout = currentProfile.layout.copy(elements = updatedElements)
+                                        )
                                     }
                                 }
                             )
@@ -639,8 +897,12 @@ fun GamepadButton(
     buttonBounds: MutableMap<ButtonElement, Rect>,
     isPressed: Boolean = false,
     isSelected: Boolean,
+    dragOffset: Offset = Offset.Zero,
     onSelect: () -> Unit,
-    onUpdate: (ButtonElement) -> Unit,
+    onDragStart: () -> Unit = {},
+    onDragDelta: (Offset) -> Unit = {},
+    onDragEnd: () -> Unit = {},
+    onDragCancel: () -> Unit = {},
     isEditMode: Boolean,
     buttonStyle: ButtonStyle = ButtonStyle.XBOX,
 ) {
@@ -649,24 +911,11 @@ fun GamepadButton(
     val screenWidthPx = with(density) { screenWidth.toPx() }
     val screenHeightPx = with(density) { screenHeight.toPx() }
 
-    val latestButton by rememberUpdatedState(button)
-
-    var localX by remember(button.id) {
-        mutableFloatStateOf(button.x)
-    }
-
-    var localY by remember(button.id) {
-        mutableFloatStateOf(button.y)
-    }
-
-    var isDragging by remember { mutableStateOf(false) }
-
-    LaunchedEffect(button.x, button.y) {
-        if (!isDragging) {
-            localX = button.x
-            localY = button.y
-        }
-    }
+    val latestOnSelect by rememberUpdatedState(onSelect)
+    val latestOnDragStart by rememberUpdatedState(onDragStart)
+    val latestOnDragDelta by rememberUpdatedState(onDragDelta)
+    val latestOnDragEnd by rememberUpdatedState(onDragEnd)
+    val latestOnDragCancel by rememberUpdatedState(onDragCancel)
 
     val isRect = button.shape == ButtonShape.RECTANGLE
     val scaleX = if (isRect) button.widthScale.coerceIn(MIN_BUTTON_AXIS_SCALE, MAX_BUTTON_AXIS_SCALE) else 1f
@@ -681,8 +930,8 @@ fun GamepadButton(
 
     val halfNormX = if (screenWidthPx > 0f) (widthPx / 2f / screenWidthPx).coerceAtMost(0.5f) else 0f
     val halfNormY = if (screenHeightPx > 0f) (heightPx / 2f / screenHeightPx).coerceAtMost(0.5f) else 0f
-    val renderX = localX.coerceIn(halfNormX, 1f - halfNormX)
-    val renderY = localY.coerceIn(halfNormY, 1f - halfNormY)
+    val renderX = (button.x + dragOffset.x).coerceIn(halfNormX, 1f - halfNormX)
+    val renderY = (button.y + dragOffset.y).coerceIn(halfNormY, 1f - halfNormY)
 
     val xPx = screenWidthPx * renderX - widthPx / 2f
     val yPx = screenHeightPx * renderY - heightPx / 2f
@@ -749,35 +998,26 @@ fun GamepadButton(
 
                 detectTapGestures(
                     onTap = {
-                        onSelect()
+                        latestOnSelect()
                     }
                 )
             }
-            .pointerInput(isEditMode, button.enabled, halfNormX, halfNormY) {
+            .pointerInput(isEditMode, button.enabled) {
                 if (!isEditMode || !button.enabled) return@pointerInput
 
                 detectDragGestures(
                     onDragStart = {
-                        isDragging = true
-                        onSelect()
+                        latestOnDragStart()
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        localX = (localX + dragAmount.x / screenWidthPx).coerceIn(halfNormX, 1f - halfNormX)
-                        localY = (localY + dragAmount.y / screenHeightPx).coerceIn(halfNormY, 1f - halfNormY)
+                        latestOnDragDelta(dragAmount)
                     },
-
                     onDragEnd = {
-                        isDragging = false
-                        onUpdate(
-                            latestButton.copy(
-                                x = localX,
-                                y = localY
-                            )
-                        )
+                        latestOnDragEnd()
                     },
                     onDragCancel = {
-                        isDragging = false
+                        latestOnDragCancel()
                     }
                 )
             },
@@ -858,8 +1098,12 @@ fun AnalogStick(
     controlPointers: MutableSet<PointerId>,
     isEditMode: Boolean = false,
     isSelected: Boolean = false,
+    dragOffset: Offset = Offset.Zero,
     onSelect: () -> Unit = {},
-    onUpdate: (AnalogStickElement) -> Unit = {},
+    onDragStart: () -> Unit = {},
+    onDragDelta: (Offset) -> Unit = {},
+    onDragEnd: () -> Unit = {},
+    onDragCancel: () -> Unit = {},
     onActiveChange: (Boolean) -> Unit = {},
 ) {
     val density = LocalDensity.current
@@ -870,18 +1114,11 @@ fun AnalogStick(
     val sizePx = screenWidthPx * dpad.size
     val radius = sizePx / 2f
 
-    val latestDpad by rememberUpdatedState(dpad)
-
-    var localX by remember(dpad.id) { mutableFloatStateOf(dpad.x) }
-    var localY by remember(dpad.id) { mutableFloatStateOf(dpad.y) }
-    var isDragging by remember { mutableStateOf(false) }
-
-    LaunchedEffect(dpad.x, dpad.y) {
-        if (!isDragging) {
-            localX = dpad.x
-            localY = dpad.y
-        }
-    }
+    val latestOnSelect by rememberUpdatedState(onSelect)
+    val latestOnDragStart by rememberUpdatedState(onDragStart)
+    val latestOnDragDelta by rememberUpdatedState(onDragDelta)
+    val latestOnDragEnd by rememberUpdatedState(onDragEnd)
+    val latestOnDragCancel by rememberUpdatedState(onDragCancel)
 
     var knobNormalized by remember { mutableStateOf(Offset.Zero) }
     var activePointer by remember { mutableStateOf<PointerId?>(null) }
@@ -889,8 +1126,8 @@ fun AnalogStick(
     val hudColors = WireTheme.colors
     val halfNormX = if (screenWidthPx > 0f) (sizePx / 2f / screenWidthPx).coerceAtMost(0.5f) else 0f
     val halfNormY = if (screenHeightPx > 0f) (sizePx / 2f / screenHeightPx).coerceAtMost(0.5f) else 0f
-    val renderX = localX.coerceIn(halfNormX, 1f - halfNormX)
-    val renderY = localY.coerceIn(halfNormY, 1f - halfNormY)
+    val renderX = (dpad.x + dragOffset.x).coerceIn(halfNormX, 1f - halfNormX)
+    val renderY = (dpad.y + dragOffset.y).coerceIn(halfNormY, 1f - halfNormY)
 
     Box(
         modifier = Modifier
@@ -923,32 +1160,24 @@ fun AnalogStick(
             .pointerInput(isEditMode) {
                 if (!isEditMode) return@pointerInput
                 detectTapGestures(
-                    onTap = { onSelect() }
+                    onTap = { latestOnSelect() }
                 )
             }
-            .pointerInput(isEditMode, dpad.enabled, halfNormX, halfNormY) {
+            .pointerInput(isEditMode, dpad.enabled) {
                 if (!isEditMode || !dpad.enabled) return@pointerInput
                 detectDragGestures(
                     onDragStart = {
-                        isDragging = true
-                        onSelect()
+                        latestOnDragStart()
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        localX = (localX + dragAmount.x / screenWidthPx).coerceIn(halfNormX, 1f - halfNormX)
-                        localY = (localY + dragAmount.y / screenHeightPx).coerceIn(halfNormY, 1f - halfNormY)
+                        latestOnDragDelta(dragAmount)
                     },
                     onDragEnd = {
-                        isDragging = false
-                        onUpdate(
-                            latestDpad.copy(
-                                x = localX,
-                                y = localY
-                            )
-                        )
+                        latestOnDragEnd()
                     },
                     onDragCancel = {
-                        isDragging = false
+                        latestOnDragCancel()
                     }
                 )
             }
@@ -1118,33 +1347,30 @@ fun DpadButtons(
     pressedControlIds: Set<String>,
     isEditMode: Boolean = false,
     isSelected: Boolean = false,
+    dragOffset: Offset = Offset.Zero,
     onSelect: () -> Unit = {},
-    onUpdate: (DpadElement) -> Unit = {}
+    onDragStart: () -> Unit = {},
+    onDragDelta: (Offset) -> Unit = {},
+    onDragEnd: () -> Unit = {},
+    onDragCancel: () -> Unit = {},
 ) {
     val density = LocalDensity.current
     val screenWidthPx = with(density) { screenWidth.toPx() }
     val screenHeightPx = with(density) { screenHeight.toPx() }
 
-    val latestDpad by rememberUpdatedState(dpad)
-
-    var localX by remember(dpad.id) { mutableFloatStateOf(dpad.x) }
-    var localY by remember(dpad.id) { mutableFloatStateOf(dpad.y) }
-    var isDragging by remember { mutableStateOf(false) }
-
-    LaunchedEffect(dpad.x, dpad.y) {
-        if (!isDragging) {
-            localX = dpad.x
-            localY = dpad.y
-        }
-    }
+    val latestOnSelect by rememberUpdatedState(onSelect)
+    val latestOnDragStart by rememberUpdatedState(onDragStart)
+    val latestOnDragDelta by rememberUpdatedState(onDragDelta)
+    val latestOnDragEnd by rememberUpdatedState(onDragEnd)
+    val latestOnDragCancel by rememberUpdatedState(onDragCancel)
 
     val sizeDp = screenWidth * dpad.size
     val sizePx = screenWidthPx * dpad.size
 
     val halfNormX = if (screenWidthPx > 0f) (sizePx / 2f / screenWidthPx).coerceAtMost(0.5f) else 0f
     val halfNormY = if (screenHeightPx > 0f) (sizePx / 2f / screenHeightPx).coerceAtMost(0.5f) else 0f
-    val renderX = localX.coerceIn(halfNormX, 1f - halfNormX)
-    val renderY = localY.coerceIn(halfNormY, 1f - halfNormY)
+    val renderX = (dpad.x + dragOffset.x).coerceIn(halfNormX, 1f - halfNormX)
+    val renderY = (dpad.y + dragOffset.y).coerceIn(halfNormY, 1f - halfNormY)
 
     val aspectRatio = if (screenHeightPx > 0) screenWidthPx / screenHeightPx else 1f
     val visualCenterFraction = 0.29f // maps to 0.21 / 0.79 inside the container
@@ -1208,26 +1434,23 @@ fun DpadButtons(
             .visible(if (!isEditMode) dpad.enabled else true)
             .pointerInput(isEditMode) {
                 if (!isEditMode) return@pointerInput
-                detectTapGestures(onTap = { onSelect() })
+                detectTapGestures(onTap = { latestOnSelect() })
             }
-            .pointerInput(isEditMode, dpad.enabled, halfNormX, halfNormY) {
+            .pointerInput(isEditMode, dpad.enabled) {
                 if (!isEditMode || !dpad.enabled) return@pointerInput
                 detectDragGestures(
                     onDragStart = {
-                        isDragging = true
-                        onSelect()
+                        latestOnDragStart()
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        localX = (localX + dragAmount.x / screenWidthPx).coerceIn(halfNormX, 1f - halfNormX)
-                        localY = (localY + dragAmount.y / screenHeightPx).coerceIn(halfNormY, 1f - halfNormY)
+                        latestOnDragDelta(dragAmount)
                     },
                     onDragEnd = {
-                        isDragging = false
-                        onUpdate(latestDpad.copy(x = localX, y = localY))
+                        latestOnDragEnd()
                     },
                     onDragCancel = {
-                        isDragging = false
+                        latestOnDragCancel()
                     }
                 )
             }
@@ -1307,31 +1530,62 @@ fun DpadButtons(
 
 @Composable
 fun EditPanel(
-    element: ControllerElement?,
+    selectedElements: List<ControllerElement>,
     allElements: List<ControllerElement>,
+    isMultiSelectMode: Boolean,
+    onToggleMultiSelect: () -> Unit,
+    onSelectAll: () -> Unit,
+    onSelectButtons: () -> Unit,
+    onClearSelection: () -> Unit,
     onUpdate: (ControllerElement) -> Unit,
-    onUpdateAll: (size: Float?, opacity: Float?, enabled: Boolean?) -> Unit,
+    onUpdateCommon: (size: Float?, opacity: Float?, enabled: Boolean?) -> Unit,
+    onUpdateButtonsShape: (ButtonShape) -> Unit,
+    onUpdateRectButtonsScale: (widthScale: Float?, heightScale: Float?) -> Unit,
+    onAlignSelected: (ElementAlignment) -> Unit,
     onReset: () -> Unit,
     maxPanelHeight: Dp = 320.dp,
     buttonStyle: ButtonStyle = ButtonStyle.XBOX,
     modifier: Modifier = Modifier
 ) {
     val hudColors = WireTheme.colors
-    var offsetX by remember {
-        mutableFloatStateOf(40f)
-    }
+    var offsetX by remember { mutableFloatStateOf(40f) }
+    var offsetY by remember { mutableFloatStateOf(-40f) }
 
-    var offsetY by remember {
-        mutableFloatStateOf(-40f)
-    }
+    val singleElement = selectedElements.singleOrNull()
+    val targets = selectedElements.ifEmpty { allElements }
+    val referenceElement = targets.firstOrNull()
 
-    val isAllSelected = element == null
-    val referenceElement = element ?: allElements.firstOrNull()
+    val selectedButtons = targets.filterIsInstance<ButtonElement>()
+    val selectedRectButtons = selectedButtons.filter { it.shape == ButtonShape.RECTANGLE }
+    val hasSelectedRectButton = selectedRectButtons.isNotEmpty()
+    val showShapeControl = selectedElements.isNotEmpty() && selectedButtons.isNotEmpty()
+    val showMultiBar = isMultiSelectMode || selectedElements.size > 1
 
     val currentSize = referenceElement?.size ?: 0.15f
     val currentOpacity = referenceElement?.opacity ?: 0.5f
     val currentEnabled = referenceElement?.enabled ?: true
-    val rectButton = if (element is ButtonElement && element.shape == ButtonShape.RECTANGLE) element else null
+    val refRectButton = selectedRectButtons.firstOrNull()
+    val currentWidthScale = refRectButton?.widthScale?.coerceIn(MIN_BUTTON_AXIS_SCALE, MAX_BUTTON_AXIS_SCALE) ?: 1.0f
+    val currentHeightScale = refRectButton?.heightScale?.coerceIn(MIN_BUTTON_AXIS_SCALE, MAX_BUTTON_AXIS_SCALE) ?: 1.0f
+
+    val isSizeMixed = targets.map { (it.size * 100).roundToInt() }.distinct().size > 1
+    val isOpacityMixed = targets.map { (it.opacity * 100).roundToInt() }.distinct().size > 1
+    val isEnabledMixed = targets.map { it.enabled }.distinct().size > 1
+    val shapeSet = selectedButtons.map { it.shape }.toSet()
+    val shapeSelectedIndex = when {
+        shapeSet.size == 1 && shapeSet.first() == ButtonShape.CIRCLE -> 0
+        shapeSet.size == 1 && shapeSet.first() == ButtonShape.RECTANGLE -> 1
+        else -> -1
+    }
+    val isWidthScaleMixed = selectedRectButtons.map { (it.widthScale * 100).roundToInt() }.distinct().size > 1
+    val isHeightScaleMixed = selectedRectButtons.map { (it.heightScale * 100).roundToInt() }.distinct().size > 1
+    val anyNonUnitRectScale = selectedRectButtons.any { it.widthScale != 1.0f || it.heightScale != 1.0f }
+
+    val panelTitle = when (selectedElements.size) {
+        0 -> "ALL ELEMENTS"
+        1 -> selectedElements.first().id.uppercase()
+        else -> "${selectedElements.size} SELECTED"
+    }
 
     Box(
         modifier = modifier
@@ -1341,12 +1595,11 @@ fun EditPanel(
                     offsetY.roundToInt()
                 )
             }
-            .width(272.dp)
+            .width(288.dp)
             .background(Color(0xF5000000), WireShape)
             .border(1.dp, hudColors.lineStrong, WireShape)
             .cornerBrackets(color = hudColors.accent, length = 8.dp, strokeWidth = 1.5.dp)
     ) {
-
         Column {
             Row(
                 modifier = Modifier
@@ -1355,12 +1608,11 @@ fun EditPanel(
                     .pointerInput(Unit) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()
-
                             offsetX += dragAmount.x
                             offsetY += dragAmount.y
                         }
                     }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -1368,13 +1620,44 @@ fun EditPanel(
                         .size(6.dp)
                         .background(hudColors.accent)
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(7.dp))
                 WireText(
-                    text = (element?.id ?: "ALL ELEMENTS").uppercase(),
+                    text = panelTitle,
                     color = hudColors.textPrimary,
                     style = WireTheme.type.label.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+
+                Spacer(Modifier.width(6.dp))
+
+                // Multi-select toggle button
+                Box(
+                    modifier = Modifier
+                        .height(30.dp)
+                        .background(
+                            if (isMultiSelectMode) hudColors.accent else Color.Transparent,
+                            WireShape,
+                        )
+                        .border(
+                            1.dp,
+                            if (isMultiSelectMode) hudColors.accent else hudColors.line,
+                            WireShape,
+                        )
+                        .wireClickable(onClick = onToggleMultiSelect)
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    WireText(
+                        text = if (isMultiSelectMode) "MULTI ✓" else "MULTI",
+                        style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (isMultiSelectMode) hudColors.onAccent else hudColors.textSecondary,
+                        maxLines = 1,
+                    )
+                }
+
+                Spacer(Modifier.width(6.dp))
 
                 WireIconButton(
                     onClick = onReset,
@@ -1414,19 +1697,74 @@ fun EditPanel(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (element is ButtonElement) {
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (showMultiBar) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val summaryText = when {
+                            selectedElements.isEmpty() -> "Tap elements or drag a box to select"
+                            selectedElements.size == 1 -> "Selected: ${selectedElements.first().id}"
+                            else -> {
+                                val ids = selectedElements.map { it.id }
+                                if (ids.size <= 4) ids.joinToString(", ")
+                                else ids.take(4).joinToString(", ") + " +${ids.size - 4}"
+                            }
+                        }
                         WireText(
-                            text = "SHAPE",
-                            style = WireTheme.type.labelSmall,
+                            text = summaryText,
+                            style = WireTheme.type.monoSmall,
                             color = hudColors.textSecondary,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            EditActionChip(
+                                label = "ALL",
+                                onClick = onSelectAll,
+                                modifier = Modifier.weight(1f),
+                            )
+                            EditActionChip(
+                                label = "BTNS",
+                                onClick = onSelectButtons,
+                                modifier = Modifier.weight(1f),
+                            )
+                            EditActionChip(
+                                label = "CLEAR",
+                                onClick = onClearSelection,
+                                enabled = selectedElements.isNotEmpty(),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    WireDivider(color = hudColors.lineSubtle)
+                }
+
+                if (showShapeControl) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            WireText(
+                                text = "SHAPE",
+                                style = WireTheme.type.labelSmall,
+                                color = hudColors.textSecondary,
+                            )
+                            if (shapeSelectedIndex == -1) {
+                                WireText(
+                                    text = "MIXED",
+                                    style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = hudColors.textMuted,
+                                )
+                            }
+                        }
                         WireSegmentedControl(
                             options = listOf("Circle", "Rect"),
-                            selectedIndex = if (element.shape == ButtonShape.RECTANGLE) 1 else 0,
+                            selectedIndex = shapeSelectedIndex,
                             onSelect = { idx ->
                                 val newShape = if (idx == 1) ButtonShape.RECTANGLE else ButtonShape.CIRCLE
-                                onUpdate(element.copy(shape = newShape))
+                                onUpdateButtonsShape(newShape)
                             },
                         )
                     }
@@ -1439,38 +1777,26 @@ fun EditPanel(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         WireText(
-                            text = if (rectButton != null) "SIZE (X & Y)" else "SIZE",
+                            text = if (hasSelectedRectButton) "SIZE (X & Y)" else "SIZE",
                             style = WireTheme.type.labelSmall,
                             color = hudColors.textSecondary,
                         )
                         WireText(
-                            text = "${(currentSize * 100).roundToInt()}%",
+                            text = if (isSizeMixed) "MIXED (${(currentSize * 100).roundToInt()}%)" else "${(currentSize * 100).roundToInt()}%",
                             style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = hudColors.accent,
                         )
                     }
                     WireSlider(
                         value = currentSize,
-                        onValueChange = { value ->
-                            if (isAllSelected) {
-                                onUpdateAll(value, null, null)
-                            } else {
-                                element.let {
-                                    when (it) {
-                                        is ButtonElement -> onUpdate(it.copy(size = value))
-                                        is AnalogStickElement -> onUpdate(it.copy(size = value))
-                                        is DpadElement -> onUpdate(it.copy(size = value))
-                                    }
-                                }
-                            }
-                        },
+                        onValueChange = { value -> onUpdateCommon(value, null, null) },
                         valueRange = 0.05f..0.3f,
                         accentColor = hudColors.accent,
                     )
                 }
 
-                // Independent X and Y scaling for rectangular buttons
-                if (rectButton != null) {
+                // Independent X and Y scaling for selected rectangular buttons
+                if (hasSelectedRectButton) {
                     Column {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1486,28 +1812,30 @@ fun EditPanel(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                if (rectButton.widthScale != 1.0f || rectButton.heightScale != 1.0f) {
+                                if (anyNonUnitRectScale) {
                                     WireText(
                                         text = "[1:1]",
                                         style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         color = hudColors.textSecondary,
                                         modifier = Modifier.wireClickable {
-                                            onUpdate(rectButton.copy(widthScale = 1.0f, heightScale = 1.0f))
+                                            onUpdateRectButtonsScale(1.0f, 1.0f)
                                         },
                                     )
                                 }
                                 WireText(
-                                    text = String.format("%.2f×", rectButton.widthScale),
+                                    text = if (isWidthScaleMixed) {
+                                        "MIXED"
+                                    } else {
+                                        String.format("%.2f×", currentWidthScale)
+                                    },
                                     style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = hudColors.accent,
                                 )
                             }
                         }
                         WireSlider(
-                            value = rectButton.widthScale.coerceIn(MIN_BUTTON_AXIS_SCALE, MAX_BUTTON_AXIS_SCALE),
-                            onValueChange = { value ->
-                                onUpdate(rectButton.copy(widthScale = value))
-                            },
+                            value = currentWidthScale,
+                            onValueChange = { value -> onUpdateRectButtonsScale(value, null) },
                             valueRange = MIN_BUTTON_AXIS_SCALE..MAX_BUTTON_AXIS_SCALE,
                             accentColor = hudColors.accent,
                         )
@@ -1524,16 +1852,18 @@ fun EditPanel(
                                 color = hudColors.textSecondary,
                             )
                             WireText(
-                                text = String.format("%.2f×", rectButton.heightScale),
+                                text = if (isHeightScaleMixed) {
+                                    "MIXED"
+                                } else {
+                                    String.format("%.2f×", currentHeightScale)
+                                },
                                 style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = hudColors.accent,
                             )
                         }
                         WireSlider(
-                            value = rectButton.heightScale.coerceIn(MIN_BUTTON_AXIS_SCALE, MAX_BUTTON_AXIS_SCALE),
-                            onValueChange = { value ->
-                                onUpdate(rectButton.copy(heightScale = value))
-                            },
+                            value = currentHeightScale,
+                            onValueChange = { value -> onUpdateRectButtonsScale(null, value) },
                             valueRange = MIN_BUTTON_AXIS_SCALE..MAX_BUTTON_AXIS_SCALE,
                             accentColor = hudColors.accent,
                         )
@@ -1551,44 +1881,62 @@ fun EditPanel(
                             color = hudColors.textSecondary,
                         )
                         WireText(
-                            text = "${(currentOpacity * 100).roundToInt()}%",
+                            text = if (isOpacityMixed) "MIXED (${(currentOpacity * 100).roundToInt()}%)" else "${(currentOpacity * 100).roundToInt()}%",
                             style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = hudColors.accent,
                         )
                     }
                     WireSlider(
                         value = currentOpacity,
-                        onValueChange = { value ->
-                            if (isAllSelected) {
-                                onUpdateAll(null, value, null)
-                            } else {
-                                element.let {
-                                    when (it) {
-                                        is ButtonElement -> onUpdate(it.copy(opacity = value))
-                                        is AnalogStickElement -> onUpdate(it.copy(opacity = value))
-                                        is DpadElement -> onUpdate(it.copy(opacity = value))
-                                    }
-                                }
-                            }
-                        },
+                        onValueChange = { value -> onUpdateCommon(null, value, null) },
                         valueRange = 0.1f..1f,
                         accentColor = hudColors.accent,
                     )
                 }
 
-                if (element is ButtonElement) {
+                // Alignment actions for multi-selected elements
+                if (selectedElements.size >= 2) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        WireText(
+                            text = "ALIGN SELECTED",
+                            style = WireTheme.type.labelSmall,
+                            color = hudColors.textSecondary,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf(
+                                "L" to ElementAlignment.LEFT,
+                                "CX" to ElementAlignment.CENTER_X,
+                                "R" to ElementAlignment.RIGHT,
+                                "T" to ElementAlignment.TOP,
+                                "CY" to ElementAlignment.CENTER_Y,
+                                "B" to ElementAlignment.BOTTOM,
+                            ).forEach { (label, alignment) ->
+                                EditActionChip(
+                                    label = label,
+                                    onClick = { onAlignSelected(alignment) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (singleElement is ButtonElement) {
                     WireTextField(
-                        value = element.label.orEmpty(),
+                        value = singleElement.label.orEmpty(),
                         onValueChange = { raw ->
                             val cleaned = raw
                                 .replace('\n', ' ')
                                 .replace('\r', ' ')
                                 .take(MAX_BUTTON_LABEL_LENGTH)
-                            onUpdate(element.copy(label = cleaned.ifBlank { null }))
+                            onUpdate(singleElement.copy(label = cleaned.ifBlank { null }))
                         },
                         label = "Custom Label",
-                        placeholder = element.key.displayLabel(buttonStyle),
-                        supportingText = "${element.label.orEmpty().length}/$MAX_BUTTON_LABEL_LENGTH",
+                        placeholder = singleElement.key.displayLabel(buttonStyle),
+                        supportingText = "${singleElement.label.orEmpty().length}/$MAX_BUTTON_LABEL_LENGTH",
                         singleLine = true,
                         borderColor = hudColors.line,
                         focusedBorderColor = hudColors.accent,
@@ -1601,32 +1949,61 @@ fun EditPanel(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    WireText(
-                        text = "ENABLED",
-                        style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = hudColors.textPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        WireText(
+                            text = "ENABLED",
+                            style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = hudColors.textPrimary,
+                        )
+                        if (isEnabledMixed) {
+                            WireText(
+                                text = "(MIXED)",
+                                style = WireTheme.type.labelSmall,
+                                color = hudColors.textMuted,
+                            )
+                        }
+                    }
 
                     WireSwitch(
                         checked = currentEnabled,
-                        onCheckedChange = { enabled ->
-                            if (isAllSelected) {
-                                onUpdateAll(null, null, enabled)
-                            } else {
-                                element.let {
-                                    when (it) {
-                                        is ButtonElement -> onUpdate(it.copy(enabled = enabled))
-                                        is AnalogStickElement -> onUpdate(it.copy(enabled = enabled))
-                                        is DpadElement -> onUpdate(it.copy(enabled = enabled))
-                                    }
-                                }
-                            }
-                        }
+                        onCheckedChange = { enabled -> onUpdateCommon(null, null, enabled) }
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EditActionChip(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val hudColors = WireTheme.colors
+    Box(
+        modifier = modifier
+            .height(28.dp)
+            .background(Color.Transparent, WireShape)
+            .border(
+                1.dp,
+                if (enabled) hudColors.lineStrong.copy(alpha = 0.7f) else hudColors.lineSubtle,
+                WireShape,
+            )
+            .wireClickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        WireText(
+            text = label,
+            style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = if (enabled) hudColors.textPrimary else hudColors.textMuted,
+            maxLines = 1,
+        )
     }
 }
 
