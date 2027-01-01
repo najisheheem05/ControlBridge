@@ -103,11 +103,21 @@ import io.github.controlbridge.models.GestureType
 import io.github.controlbridge.models.GyroTarget
 import io.github.controlbridge.models.MAX_BUTTON_AXIS_SCALE
 import io.github.controlbridge.models.MAX_BUTTON_LABEL_LENGTH
+import io.github.controlbridge.models.MAX_ELEMENT_OPACITY
+import io.github.controlbridge.models.MAX_ELEMENT_OPACITY_PERCENT
+import io.github.controlbridge.models.MAX_ELEMENT_SIZE
+import io.github.controlbridge.models.MAX_ELEMENT_SIZE_PERCENT
 import io.github.controlbridge.models.MIN_BUTTON_AXIS_SCALE
+import io.github.controlbridge.models.MIN_ELEMENT_OPACITY
+import io.github.controlbridge.models.MIN_ELEMENT_OPACITY_PERCENT
+import io.github.controlbridge.models.MIN_ELEMENT_SIZE
+import io.github.controlbridge.models.MIN_ELEMENT_SIZE_PERCENT
 import io.github.controlbridge.models.MappingAction
 import io.github.controlbridge.models.Mode
 import io.github.controlbridge.models.NormalizedRect
 import io.github.controlbridge.models.Profile
+import io.github.controlbridge.models.adjustElementsOpacityByPercent
+import io.github.controlbridge.models.adjustElementsSizeByPercent
 import io.github.controlbridge.models.alignElements
 import io.github.controlbridge.models.computeClampedGroupDelta
 import io.github.controlbridge.models.copyElementCommon
@@ -787,6 +797,24 @@ fun GPEmulationScreen(
                         val updatedElements = currentProfile.layout.elements.map { el ->
                             if (el.id in targets) copyElementCommon(el, size, opacity, enabled) else el
                         }
+                        currentProfile = currentProfile.copy(
+                            layout = currentProfile.layout.copy(elements = updatedElements)
+                        )
+                    },
+                    onStepAllSize = { deltaPercent ->
+                        val updatedElements = adjustElementsSizeByPercent(
+                            elements = currentProfile.layout.elements,
+                            deltaPercent = deltaPercent,
+                        )
+                        currentProfile = currentProfile.copy(
+                            layout = currentProfile.layout.copy(elements = updatedElements)
+                        )
+                    },
+                    onStepAllOpacity = { deltaPercent ->
+                        val updatedElements = adjustElementsOpacityByPercent(
+                            elements = currentProfile.layout.elements,
+                            deltaPercent = deltaPercent,
+                        )
                         currentProfile = currentProfile.copy(
                             layout = currentProfile.layout.copy(elements = updatedElements)
                         )
@@ -1539,6 +1567,8 @@ fun EditPanel(
     onClearSelection: () -> Unit,
     onUpdate: (ControllerElement) -> Unit,
     onUpdateCommon: (size: Float?, opacity: Float?, enabled: Boolean?) -> Unit,
+    onStepAllSize: (deltaPercent: Int) -> Unit,
+    onStepAllOpacity: (deltaPercent: Int) -> Unit,
     onUpdateButtonsShape: (ButtonShape) -> Unit,
     onUpdateRectButtonsScale: (widthScale: Float?, heightScale: Float?) -> Unit,
     onAlignSelected: (ElementAlignment) -> Unit,
@@ -1551,15 +1581,21 @@ fun EditPanel(
     var offsetX by remember { mutableFloatStateOf(40f) }
     var offsetY by remember { mutableFloatStateOf(-40f) }
 
+    val isNothingSelected = selectedElements.isEmpty()
     val singleElement = selectedElements.singleOrNull()
     val targets = selectedElements.ifEmpty { allElements }
     val referenceElement = targets.firstOrNull()
 
-    val selectedButtons = targets.filterIsInstance<ButtonElement>()
+    val selectedButtons = if (isNothingSelected) emptyList() else selectedElements.filterIsInstance<ButtonElement>()
     val selectedRectButtons = selectedButtons.filter { it.shape == ButtonShape.RECTANGLE }
     val hasSelectedRectButton = selectedRectButtons.isNotEmpty()
-    val showShapeControl = selectedElements.isNotEmpty() && selectedButtons.isNotEmpty()
+    val showShapeControl = selectedButtons.isNotEmpty()
     val showMultiBar = isMultiSelectMode || selectedElements.size > 1
+
+    val canDecreaseAllSize = allElements.any { (it.size * 100f).roundToInt() > MIN_ELEMENT_SIZE_PERCENT }
+    val canIncreaseAllSize = allElements.any { (it.size * 100f).roundToInt() < MAX_ELEMENT_SIZE_PERCENT }
+    val canDecreaseAllOpacity = allElements.any { (it.opacity * 100f).roundToInt() > MIN_ELEMENT_OPACITY_PERCENT }
+    val canIncreaseAllOpacity = allElements.any { (it.opacity * 100f).roundToInt() < MAX_ELEMENT_OPACITY_PERCENT }
 
     val currentSize = referenceElement?.size ?: 0.15f
     val currentOpacity = referenceElement?.opacity ?: 0.5f
@@ -1740,6 +1776,30 @@ fun EditPanel(
                     WireDivider(color = hudColors.lineSubtle)
                 }
 
+                if (isNothingSelected) {
+                    StepControlRow(
+                        label = "SIZE",
+                        hint = "±1% · MAX ${MAX_ELEMENT_SIZE_PERCENT}%",
+                        decreaseEnabled = canDecreaseAllSize,
+                        increaseEnabled = canIncreaseAllSize,
+                        onDecrease = { onStepAllSize(-1) },
+                        onIncrease = { onStepAllSize(1) },
+                    )
+                    StepControlRow(
+                        label = "OPACITY",
+                        hint = "±1% · ${MIN_ELEMENT_OPACITY_PERCENT}–${MAX_ELEMENT_OPACITY_PERCENT}%",
+                        decreaseEnabled = canDecreaseAllOpacity,
+                        increaseEnabled = canIncreaseAllOpacity,
+                        onDecrease = { onStepAllOpacity(-1) },
+                        onIncrease = { onStepAllOpacity(1) },
+                    )
+                    WireDivider(color = hudColors.lineSubtle)
+                    WireText(
+                        text = "Select a button or object for shape, scaling, label, or visibility edits.",
+                        style = WireTheme.type.monoSmall,
+                        color = hudColors.textMuted,
+                    )
+                } else {
                 if (showShapeControl) {
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(
@@ -1770,7 +1830,7 @@ fun EditPanel(
                     }
                 }
 
-                // Normal uniform X & Y scaling (always available)
+                // Normal uniform X & Y scaling (always available for selected elements)
                 Column {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1790,7 +1850,7 @@ fun EditPanel(
                     WireSlider(
                         value = currentSize,
                         onValueChange = { value -> onUpdateCommon(value, null, null) },
-                        valueRange = 0.05f..0.3f,
+                        valueRange = MIN_ELEMENT_SIZE..MAX_ELEMENT_SIZE,
                         accentColor = hudColors.accent,
                     )
                 }
@@ -1889,7 +1949,7 @@ fun EditPanel(
                     WireSlider(
                         value = currentOpacity,
                         onValueChange = { value -> onUpdateCommon(null, value, null) },
-                        valueRange = 0.1f..1f,
+                        valueRange = MIN_ELEMENT_OPACITY..MAX_ELEMENT_OPACITY,
                         accentColor = hudColors.accent,
                     )
                 }
@@ -1973,7 +2033,55 @@ fun EditPanel(
                         onCheckedChange = { enabled -> onUpdateCommon(null, null, enabled) }
                     )
                 }
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun StepControlRow(
+    label: String,
+    hint: String,
+    decreaseEnabled: Boolean,
+    increaseEnabled: Boolean,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit,
+) {
+    val hudColors = WireTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            WireText(
+                text = label,
+                style = WireTheme.type.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = hudColors.textSecondary,
+            )
+            WireText(
+                text = hint,
+                style = WireTheme.type.monoSmall,
+                color = hudColors.textMuted,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            EditActionChip(
+                label = "− 1%",
+                onClick = onDecrease,
+                enabled = decreaseEnabled,
+                modifier = Modifier.weight(1f).height(34.dp),
+            )
+            EditActionChip(
+                label = "+ 1%",
+                onClick = onIncrease,
+                enabled = increaseEnabled,
+                modifier = Modifier.weight(1f).height(34.dp),
+            )
         }
     }
 }

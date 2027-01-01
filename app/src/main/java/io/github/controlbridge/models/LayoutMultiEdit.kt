@@ -10,6 +10,16 @@ package io.github.controlbridge.models
 
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+
+const val MIN_ELEMENT_SIZE_PERCENT = 5
+const val MAX_ELEMENT_SIZE_PERCENT = 30
+const val MIN_ELEMENT_OPACITY_PERCENT = 10
+const val MAX_ELEMENT_OPACITY_PERCENT = 100
+const val MIN_ELEMENT_SIZE = MIN_ELEMENT_SIZE_PERCENT / 100f
+const val MAX_ELEMENT_SIZE = MAX_ELEMENT_SIZE_PERCENT / 100f
+const val MIN_ELEMENT_OPACITY = MIN_ELEMENT_OPACITY_PERCENT / 100f
+const val MAX_ELEMENT_OPACITY = MAX_ELEMENT_OPACITY_PERCENT / 100f
 
 data class ElementExtents(
     val halfNormX: Float,
@@ -239,4 +249,44 @@ fun selectElementsInRect(
         .filter { elementNormalizedRect(it, screenWidthPx, screenHeightPx).intersects(rect) }
         .map { it.id }
         .toSet()
+}
+
+/**
+ * Adjusts each targeted element's own size by [deltaPercent] percentage points,
+ * preserving relative differences between elements and clamping within 5%..30%.
+ */
+fun adjustElementsSizeByPercent(
+    elements: List<ControllerElement>,
+    deltaPercent: Int,
+    targetIds: Set<String>? = null,
+): List<ControllerElement> {
+    return elements.map { el ->
+        if (targetIds != null && el.id !in targetIds) {
+            el
+        } else {
+            val nextPercent = ((el.size * 100f).roundToInt() + deltaPercent)
+                .coerceIn(MIN_ELEMENT_SIZE_PERCENT, MAX_ELEMENT_SIZE_PERCENT)
+            copyElementCommon(el, size = nextPercent / 100f)
+        }
+    }
+}
+
+/**
+ * Adjusts each targeted element's own opacity by [deltaPercent] percentage points,
+ * preserving relative differences between elements and clamping within 10%..100%.
+ */
+fun adjustElementsOpacityByPercent(
+    elements: List<ControllerElement>,
+    deltaPercent: Int,
+    targetIds: Set<String>? = null,
+): List<ControllerElement> {
+    return elements.map { el ->
+        if (targetIds != null && el.id !in targetIds) {
+            el
+        } else {
+            val nextPercent = ((el.opacity * 100f).roundToInt() + deltaPercent)
+                .coerceIn(MIN_ELEMENT_OPACITY_PERCENT, MAX_ELEMENT_OPACITY_PERCENT)
+            copyElementCommon(el, opacity = nextPercent / 100f)
+        }
+    }
 }

@@ -15,6 +15,8 @@ import io.github.controlbridge.models.DpadElement
 import io.github.controlbridge.models.ElementAlignment
 import io.github.controlbridge.models.GamepadKey
 import io.github.controlbridge.models.NormalizedRect
+import io.github.controlbridge.models.adjustElementsOpacityByPercent
+import io.github.controlbridge.models.adjustElementsSizeByPercent
 import io.github.controlbridge.models.alignElements
 import io.github.controlbridge.models.copyElementCommon
 import io.github.controlbridge.models.elementHalfExtents
@@ -156,5 +158,39 @@ class LayoutMultiEditTest {
         assertEquals(0.20f, d.size, 1e-4f)
         assertEquals(0.8f, d.opacity, 1e-4f)
         assertEquals(false, d.enabled)
+    }
+
+    @Test
+    fun relativeSizeStepPreservesDifferencesAndCapsAt30() {
+        val small = btn("A", 0.2f, 0.5f, size = 0.05f)
+        val mid = btn("B", 0.5f, 0.5f, size = 0.14f)
+        val large = btn("C", 0.8f, 0.5f, size = 0.30f)
+
+        val increased = adjustElementsSizeByPercent(listOf(small, mid, large), deltaPercent = 1)
+        assertEquals(0.06f, increased[0].size, 1e-4f)
+        assertEquals(0.15f, increased[1].size, 1e-4f)
+        assertEquals(0.30f, increased[2].size, 1e-4f) // capped at 30%
+
+        val decreased = adjustElementsSizeByPercent(listOf(small, mid, large), deltaPercent = -1)
+        assertEquals(0.05f, decreased[0].size, 1e-4f) // floored at 5%
+        assertEquals(0.13f, decreased[1].size, 1e-4f)
+        assertEquals(0.29f, decreased[2].size, 1e-4f)
+    }
+
+    @Test
+    fun relativeOpacityStepPreservesDifferencesAndClamps() {
+        val low = btn("A", 0.2f, 0.5f, opacity = 0.10f)
+        val mid = btn("B", 0.5f, 0.5f, opacity = 0.65f)
+        val full = btn("C", 0.8f, 0.5f, opacity = 1.00f)
+
+        val increased = adjustElementsOpacityByPercent(listOf(low, mid, full), deltaPercent = 1)
+        assertEquals(0.11f, increased[0].opacity, 1e-4f)
+        assertEquals(0.66f, increased[1].opacity, 1e-4f)
+        assertEquals(1.00f, increased[2].opacity, 1e-4f) // capped at 100%
+
+        val decreased = adjustElementsOpacityByPercent(listOf(low, mid, full), deltaPercent = -1)
+        assertEquals(0.10f, decreased[0].opacity, 1e-4f) // floored at 10%
+        assertEquals(0.64f, decreased[1].opacity, 1e-4f)
+        assertEquals(0.99f, decreased[2].opacity, 1e-4f)
     }
 }
